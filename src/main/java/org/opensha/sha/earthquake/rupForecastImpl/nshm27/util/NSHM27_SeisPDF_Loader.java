@@ -255,7 +255,7 @@ public class NSHM27_SeisPDF_Loader {
 		return ret;
 	}
 	
-	public static void plotCrossSection(GriddedGeoDepthValueDataSet pdf, GriddedGeoDataSet interfaceDepths,
+	public static void plotCrossSection(NSHM27_SeismicityRegions seisReg, GriddedGeoDepthValueDataSet pdf, GriddedGeoDataSet interfaceDepths,
 			double latitude, File outputDir, String prefix) throws IOException {
 		GriddedRegion reg = pdf.getRegion();
 		DiscretizedFunc pdfDepthFunc = pdf.getDepthDiscretization();
@@ -311,7 +311,7 @@ public class NSHM27_SeisPDF_Loader {
 		cpt.setNanColor(new Color(255, 255, 255, 0));
 		
 		XYZPlotSpec plot = new XYZPlotSpec(xyz, funcs, chars, cpt,
-				"Latitude "+(int)latitude+" Average Intraslab PDF Cross Section", "Longitude", "Depth (km)", "PDF");
+				seisReg.getTitleCaseAcronym()+" latitude "+(int)latitude+" average intraslab PDF cross section", "Longitude", "Depth (km)", "PDF");
 		plot.setYAxisInverted(true);
 		
 		HeadlessGraphPanel gp = PlotUtils.initScreenHeadless();
@@ -330,18 +330,12 @@ public class NSHM27_SeisPDF_Loader {
 	}
 
 	public static void main(String[] args) throws IOException {
-//		TectonicRegionType[] trts = {TectonicRegionType.ACTIVE_SHALLOW, TectonicRegionType.SUBDUCTION_SLAB, TectonicRegionType.SUBDUCTION_INTERFACE};
-//		boolean twoD = false;
+		TectonicRegionType[] trts = {TectonicRegionType.ACTIVE_SHALLOW, TectonicRegionType.SUBDUCTION_SLAB, TectonicRegionType.SUBDUCTION_INTERFACE};
 		
-		TectonicRegionType[] trts = {TectonicRegionType.SUBDUCTION_SLAB};
-		boolean twoD = false;
+//		TectonicRegionType[] trts = {TectonicRegionType.SUBDUCTION_SLAB};
 		
-//		TectonicRegionType[] trts = {TectonicRegionType.ACTIVE_SHALLOW, TectonicRegionType.SUBDUCTION_INTERFACE};
-//		boolean twoD = true;
-		
-		
-//		NSHM27_SeismicityRegions region = NSHM27_SeismicityRegions.GNMI;
-		NSHM27_SeismicityRegions region = NSHM27_SeismicityRegions.AMSAM;
+		NSHM27_SeismicityRegions region = NSHM27_SeismicityRegions.GNMI;
+//		NSHM27_SeismicityRegions region = NSHM27_SeismicityRegions.AMSAM;
 		File plotDir = new File("/tmp/pdf_plots");
 		Preconditions.checkArgument(plotDir.exists() || plotDir.mkdir());
 		
@@ -351,6 +345,7 @@ public class NSHM27_SeisPDF_Loader {
 		mapMaker.setFaultSections(NSHM27_InterfaceFaultModels.regionDefault(region).getFaultSections());
 		
 		CPT pdfCPT = GMT_CPT_Files.SEQUENTIAL_LAJOLLA_UNIFORM.instance().reverse().rescale(-6d, 0d);
+		pdfCPT = pdfCPT.rescale(-10d, 0d);
 		pdfCPT.setLog10(true);
 		pdfCPT.setNanColor(new Color(255, 255, 255, 0));
 
@@ -364,73 +359,74 @@ public class NSHM27_SeisPDF_Loader {
 			for (NSHM27_DeclusteringAlgorithms decluster : declusters) {
 				for (NSHM27_SeisSmoothingAlgorithms smooth : smooths) {
 					String plotPrefix = region.name()+"_"+decluster.name()+"_"+smooth.name()+"_"+trt.name();
-					if (twoD) {
-						GriddedGeoDataSet pdf = load2D(region, trt, decluster, smooth);
-						mapMaker.plotXYZData(pdf, pdfCPT, trtName+" PDF");
-						mapMaker.plot(plotDir, plotPrefix, " ");
-					} else {
+					if (trt == TectonicRegionType.SUBDUCTION_SLAB) {
+						// 3D
 						plotPrefix += "_3D";
 						GriddedGeoDepthValueDataSet pdf3D = load3D(region, trt, decluster, smooth);
 						mapMaker.plotXYZData(pdf3D.sum2D(), pdfCPT, trtName+" PDF (3D)");
 						mapMaker.plot(plotDir, plotPrefix, " ");
+					} else {
+						// 2D
+						GriddedGeoDataSet pdf = load2D(region, trt, decluster, smooth);
+						mapMaker.plotXYZData(pdf, pdfCPT, trtName+" PDF");
+						mapMaker.plot(plotDir, plotPrefix, " ");
 					}
 				}
 			}
-		}
-		
-		if (!twoD) {
-			// write cross-sections
-			GriddedGeoDataSet interfaceDepths = NSHM27_GridSourceBuilder.loadInterfaceDepths(region);
-			GriddedGeoDepthValueDataSet pdf = load3D(region, TectonicRegionType.SUBDUCTION_SLAB,
-					NSHM27_DeclusteringAlgorithms.AVERAGE, NSHM27_SeisSmoothingAlgorithms.AVERAGE);
-			GriddedGeoDepthValueDataSet rediscr = pdf.rediscretizeDepths(
-					NSHM27_GridSourceBuilder.SLAB_DEPTH_REDISCRETIZATION, DepthRediscretizationMethod.PRESERVE_SUM);
-			DiscretizedFunc origDepths = pdf.getDepthDiscretization();
-			GriddedGeoDepthValueDataSet rediscrRemap = new GriddedGeoDepthValueDataSet(pdf.getRegion(), origDepths);
-			rediscrRemap.scale(Double.NaN);
-			DiscretizedFunc rediscrDepths = rediscr.getDepthDiscretization();
-			EvenlyDiscretizedFunc highResDiscr = new EvenlyDiscretizedFunc(pdf.getMinDepth()-5d, pdf.getMaxDepth()+5d, 10000);
-			GriddedGeoDepthValueDataSet hiResRediscr = new GriddedGeoDepthValueDataSet(pdf.getRegion(), highResDiscr);
-			List<List<Integer>> depthRediscrs = new ArrayList<>(rediscrDepths.size());
-			for (int i=0; i<rediscrDepths.size(); i++)
-				depthRediscrs.add(new ArrayList<>());
-			for (int i=0; i<highResDiscr.size(); i++) {
-				double hiResDepth = highResDiscr.getX(i);
-				int mappedIndex = rediscrDepths.getClosestXIndex(hiResDepth);
-				depthRediscrs.get(mappedIndex).add(i);
-			}
-			for (int i=0; i<rediscrDepths.size(); i++) {
-				List<Integer> hiResIndexes = depthRediscrs.get(i);
-				double depth = rediscrDepths.getX(i);
-				double binStart = i == 0 ? depth - 5 : 0.5*(depth + rediscrDepths.getX(i-1));
-				double binEnd = i == rediscrDepths.size()-1 ? depth + 5 : 0.5*(depth + rediscrDepths.getX(i+1));
-				double binWeight = (binEnd - binStart) / 10d;
-				int matchI = origDepths.getClosestXIndex(rediscrDepths.getX(i));
-				for (int n=0; n<pdf.getRegion().getNodeCount(); n++) {
-					double val = rediscr.get(n, i);
-					for (int hiI : hiResIndexes)
-						hiResRediscr.set(n, hiI, val/binWeight);
-					rediscrRemap.set(n,  matchI, val);
+			if (trt == TectonicRegionType.SUBDUCTION_SLAB) {
+				// write cross-sections
+				GriddedGeoDataSet interfaceDepths = NSHM27_GridSourceBuilder.loadInterfaceDepths(region);
+				GriddedGeoDepthValueDataSet pdf = load3D(region, TectonicRegionType.SUBDUCTION_SLAB,
+						NSHM27_DeclusteringAlgorithms.AVERAGE, NSHM27_SeisSmoothingAlgorithms.AVERAGE);
+				GriddedGeoDepthValueDataSet rediscr = pdf.rediscretizeDepths(
+						NSHM27_GridSourceBuilder.SLAB_DEPTH_REDISCRETIZATION, DepthRediscretizationMethod.PRESERVE_SUM);
+				DiscretizedFunc origDepths = pdf.getDepthDiscretization();
+				GriddedGeoDepthValueDataSet rediscrRemap = new GriddedGeoDepthValueDataSet(pdf.getRegion(), origDepths);
+				rediscrRemap.scale(Double.NaN);
+				DiscretizedFunc rediscrDepths = rediscr.getDepthDiscretization();
+				EvenlyDiscretizedFunc highResDiscr = new EvenlyDiscretizedFunc(pdf.getMinDepth()-5d, pdf.getMaxDepth()+5d, 10000);
+				GriddedGeoDepthValueDataSet hiResRediscr = new GriddedGeoDepthValueDataSet(pdf.getRegion(), highResDiscr);
+				List<List<Integer>> depthRediscrs = new ArrayList<>(rediscrDepths.size());
+				for (int i=0; i<rediscrDepths.size(); i++)
+					depthRediscrs.add(new ArrayList<>());
+				for (int i=0; i<highResDiscr.size(); i++) {
+					double hiResDepth = highResDiscr.getX(i);
+					int mappedIndex = rediscrDepths.getClosestXIndex(hiResDepth);
+					depthRediscrs.get(mappedIndex).add(i);
 				}
-			}
-			
-			StringBuilder depthStr = null;
-			for (double depth : NSHM27_GridSourceBuilder.SLAB_DEPTH_REDISCRETIZATION) {
-				if (depthStr == null)
-					depthStr = new StringBuilder();
-				else
-					depthStr.append(",");
-				depthStr.append((float)depth);
-			}
-			System.out.println("rediscretizing to depths: "+depthStr);
-			System.out.println("Original had "+origDepths.size()+" depths and "+pdf.size()+" PDF locations");
-			System.out.println("Rediscr has "+rediscrDepths.size()+" depths and "+rediscr.size()+" PDF locations");
-			int minLat = (int)Math.ceil(interfaceDepths.getMinLat());
-			int maxLat = (int)interfaceDepths.getMaxLat();
-			for (int lat=minLat; lat<=maxLat; lat++) {
-				plotCrossSection(pdf, interfaceDepths, lat, plotDir, region.name()+"_slab_cross_"+lat);
-				plotCrossSection(hiResRediscr, interfaceDepths, lat, plotDir, region.name()+"_slab_cross_"+lat+"_rediscr");
-				plotCrossSection(rediscrRemap, interfaceDepths, lat, plotDir, region.name()+"_slab_cross_"+lat+"_rediscr_direct");
+				for (int i=0; i<rediscrDepths.size(); i++) {
+					List<Integer> hiResIndexes = depthRediscrs.get(i);
+					double depth = rediscrDepths.getX(i);
+					double binStart = i == 0 ? depth - 5 : 0.5*(depth + rediscrDepths.getX(i-1));
+					double binEnd = i == rediscrDepths.size()-1 ? depth + 5 : 0.5*(depth + rediscrDepths.getX(i+1));
+					double binWeight = (binEnd - binStart) / 10d;
+					int matchI = origDepths.getClosestXIndex(rediscrDepths.getX(i));
+					for (int n=0; n<pdf.getRegion().getNodeCount(); n++) {
+						double val = rediscr.get(n, i);
+						for (int hiI : hiResIndexes)
+							hiResRediscr.set(n, hiI, val/binWeight);
+						rediscrRemap.set(n,  matchI, val);
+					}
+				}
+				
+				StringBuilder depthStr = null;
+				for (double depth : NSHM27_GridSourceBuilder.SLAB_DEPTH_REDISCRETIZATION) {
+					if (depthStr == null)
+						depthStr = new StringBuilder();
+					else
+						depthStr.append(",");
+					depthStr.append((float)depth);
+				}
+				System.out.println("rediscretizing to depths: "+depthStr);
+				System.out.println("Original had "+origDepths.size()+" depths and "+pdf.size()+" PDF locations");
+				System.out.println("Rediscr has "+rediscrDepths.size()+" depths and "+rediscr.size()+" PDF locations");
+				int minLat = (int)Math.ceil(interfaceDepths.getMinLat());
+				int maxLat = (int)interfaceDepths.getMaxLat();
+				for (int lat=minLat; lat<=maxLat; lat++) {
+					plotCrossSection(region, pdf, interfaceDepths, lat, plotDir, region.name()+"_slab_cross_"+lat);
+					plotCrossSection(region, hiResRediscr, interfaceDepths, lat, plotDir, region.name()+"_slab_cross_"+lat+"_rediscr");
+					plotCrossSection(region, rediscrRemap, interfaceDepths, lat, plotDir, region.name()+"_slab_cross_"+lat+"_rediscr_direct");
+				}
 			}
 		}
 	}
