@@ -347,6 +347,8 @@ public class NSHM27_SeisPDF_Loader {
 		CPT pdfCPT = GMT_CPT_Files.SEQUENTIAL_LAJOLLA_UNIFORM.instance().reverse().rescale(-6d, 0d);
 		pdfCPT = pdfCPT.rescale(-10d, 0d);
 		pdfCPT.setLog10(true);
+//		pdfCPT = pdfCPT.rescale(0d, 0.001);
+//		pdfCPT.setLog10(false);
 		pdfCPT.setNanColor(new Color(255, 255, 255, 0));
 
 //		NSHM27_DeclusteringAlgorithms[] declusters = NSHM27_DeclusteringAlgorithms.values();
