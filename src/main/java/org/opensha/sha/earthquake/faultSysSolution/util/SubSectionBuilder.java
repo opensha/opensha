@@ -25,9 +25,9 @@ import scratch.UCERF3.enumTreeBranches.FaultModels;
 
 public class SubSectionBuilder {
 	
-	static final double DOWN_DIP_FRACT_DEFAULT = 0.5;
-	static final double MAX_LEN_DEFAULT = Double.NaN;
-	static final int MIN_SUB_SECTS_PER_FAULT_DEFAULT = 2;
+	public static final double DOWN_DIP_FRACT_DEFAULT = 0.5;
+	public static final double MAX_LEN_DEFAULT = Double.NaN;
+	public static final int MIN_SUB_SECTS_PER_FAULT_DEFAULT = 2;
 	
 	public static final RupSetSubsectioningModel DEAFULT_BUILDER = getModel(MIN_SUB_SECTS_PER_FAULT_DEFAULT,
 			DOWN_DIP_FRACT_DEFAULT, MAX_LEN_DEFAULT);
