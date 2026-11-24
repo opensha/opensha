@@ -243,7 +243,7 @@ public class SectBySectDetailPlots extends AbstractRupSetPlot {
 		
 		List<String> lines = new ArrayList<>();
 		
-		writeParentSectsMap(resourcesDir, "parent_sections", rupSet.getFaultSectionDataList(), meta.region);
+		writeParentSectsMap(resourcesDir, "parent_sections", rupSet.getFaultSectionDataList(), meta.region, distAzCalc);
 
 		lines.add("This section includes links to pages with plots for specific parent fault sections.");
 		lines.add("");
@@ -262,7 +262,8 @@ public class SectBySectDetailPlots extends AbstractRupSetPlot {
 	 * subsections or full sections without parent IDs; colors follow list order,
 	 * so section IDs need not be contiguous or equal to list indices.
 	 */
-	public static void writeParentSectsMap(File outputDir, String prefix, List<? extends FaultSection> sects, Region region) throws IOException {
+	public static void writeParentSectsMap(File outputDir, String prefix, List<? extends FaultSection> sects,
+			Region region, SectionDistanceAzimuthCalculator distAzCalc) throws IOException {
 
 		// make map of parent sections to make clicking easy
 		GeographicMapMaker mapMaker = new GeographicMapMaker(region) {
@@ -290,37 +291,35 @@ public class SectBySectDetailPlots extends AbstractRupSetPlot {
 		mapMaker.setWriteGeoJSON(true);
 		mapMaker.setWritePDFs(false);
 
-		mapMaker.plotSectColors(buildParentSectionColors(sects));
+		mapMaker.plotSectColors(buildParentSectionColors(sects, distAzCalc));
 		mapMaker.plot(outputDir, prefix, "Parent Fault Sections");
 	}
 
 	/** Assign deterministic colors in input-list order, keeping each parent's subsections together. */
-	static List<Color> buildParentSectionColors(List<? extends FaultSection> sects) throws IOException {
+	public static List<Color> buildParentSectionColors(List<? extends FaultSection> sects,
+			SectionDistanceAzimuthCalculator distAzCalc) throws IOException {
+		Preconditions.checkNotNull(distAzCalc, "A section distance calculator is required");
 		Map<Integer, List<FaultSection>> sectsByParent = sects.stream().collect(
 				Collectors.groupingBy(S -> parentColorKey(S)));
 		List<Integer> sortedIDs = new ArrayList<>(sectsByParent.keySet());
 		Collections.sort(sortedIDs);
 		int count = sortedIDs.size();
-		List<Location> centroids = new ArrayList<>(count);
-		for (int parentID : sortedIDs) {
-			LocationAverager avg = new LocationAverager();
-			for (FaultSection sect : sectsByParent.get(parentID)) {
-				FaultTrace trace = sect.getFaultTrace();
-				avg.add(trace.first(), 1d);
-				avg.add(trace.last(), 1d);
-			}
-			centroids.add(avg.getAverage());
-		}
-		Random rand = new Random((long)sects.size()*count);
+		List<List<FaultSection>> parents = new ArrayList<>(count);
+		for (int parentID : sortedIDs)
+			parents.add(sectsByParent.get(parentID));
+		double[][] distances = calcParentColorDistances(parents, distAzCalc);
+		Random rand = new Random((long) sects.size() * count);
 		CPT cpt = GMT_CPT_Files.RAINBOW_UNIFORM.instance().rescale(0d, 1d);
 		float[] parentRands = new float[count];
-		for (int i=0; i<count; i++) parentRands[i] = rand.nextFloat();
-		int[] assignment = improveParentColorAssignment(centroids, parentRands, rand);
+		for (int i = 0; i < count; i++)
+			parentRands[i] = rand.nextFloat();
+		int[] assignment = improveParentColorAssignment(distances, parentRands, rand);
 		Map<Integer, Color> parentColors = new HashMap<>();
-		for (int i=0; i<count; i++)
+		for (int i = 0; i < count; i++)
 			parentColors.put(sortedIDs.get(i), cpt.getColor(parentRands[assignment[i]]));
 		List<Color> sectColors = new ArrayList<>(sects.size());
-		for (FaultSection sect : sects) sectColors.add(parentColors.get(parentColorKey(sect)));
+		for (FaultSection sect : sects)
+			sectColors.add(parentColors.get(parentColorKey(sect)));
 		return sectColors;
 	}
 
@@ -328,71 +327,124 @@ public class SectBySectDetailPlots extends AbstractRupSetPlot {
 	private static int parentColorKey(FaultSection sect) {
 		// For nonnegative section IDs: 0 -> -1, 1 -> -2, etc. These keys are
 		// internal only; GeoJSON features retain the actual section/parent IDs.
-		return sect.getParentSectionId() >= 0 ? sect.getParentSectionId() : -sect.getSectionId()-1;
+		return sect.getParentSectionId() >= 0 ? sect.getParentSectionId() : -sect.getSectionId() - 1;
 	}
 
-	private static final double PARENT_COLOR_DISTANCE_SCALE_KM = 50d;
-	private static final double PARENT_COLOR_DISTANCE_CUTOFF_KM = 150d;
-	private static final double PARENT_COLOR_VALUE_SCALE = 0.15;
+	private static final double PARENT_COLOR_DISTANCE_HALF_WEIGHT_KM = 7.5;
+	private static final double PARENT_COLOR_UNCACHED_CENTROID_CUTOFF_KM = 50d;
+	private static final double PARENT_COLOR_VALUE_GAP = 0.2;
 
 	/**
-	 * Minimize sum w(distance)*similarity(value) by accepting improving pair swaps.
-	 * w=exp(-0.5*(distance/50 km)^2), truncated at 150 km; similarity uses the
-	 * same Gaussian with sigma=0.15 in the CPT's [0,1] coordinate. Thus nearby
-	 * parents are encouraged to occupy separated parts of the perceptually uniform
-	 * rainbow. Swaps preserve the original seeded random values and color counts.
+	 * One closest-approach distance per parent pair, regardless of subsection count. Existing cached distances always
+	 * participate. For uncached subsection pairs, the upper-trace centroid check avoids expensive far-field surface
+	 * calculations.
 	 */
-	static int[] improveParentColorAssignment(List<Location> centroids, float[] values, Random rand) {
-		int count = centroids.size();
-		Preconditions.checkArgument(values.length == count);
-		int[] assignment = IntStream.range(0, count).toArray();
-		if (count < 2) return assignment;
-
-		// Each pair is written by exactly one worker. Primitive arrays avoid a
-		// concurrent map and object allocation/lookup in the million-swap loop.
+	static double[][] calcParentColorDistances(List<List<FaultSection>> parents,
+			SectionDistanceAzimuthCalculator distAzCalc) {
+		int count = parents.size();
+		Location[][] centroids = new Location[count][];
+		for (int i = 0; i < count; i++) {
+			List<FaultSection> sections = parents.get(i);
+			centroids[i] = new Location[sections.size()];
+			for (int k = 0; k < sections.size(); k++) {
+				FaultTrace trace = sections.get(k).getFaultTrace();
+				LocationAverager average = new LocationAverager();
+				average.add(trace.first(), 1d);
+				average.add(trace.last(), 1d);
+				centroids[i][k] = average.getAverage();
+			}
+		}
 		double[][] distances = new double[count][count];
+		// Each parent pair has a single writer. The supplied calculator owns and
+		// reuses subsection-distance caches shared with the rupture-set modules.
 		IntStream.range(0, count).parallel().forEach(i -> {
-			for (int j=i+1; j<count; j++) {
-				double distance = LocationUtils.horzDistanceFast(centroids.get(i), centroids.get(j));
-				distances[i][j] = distance;
-				distances[j][i] = distance;
+			for (int j = i + 1; j < count; j++) {
+				double minimum = Double.POSITIVE_INFINITY;
+				for (int a = 0; a < parents.get(i).size() && minimum > 0; a++) {
+					FaultSection first = parents.get(i).get(a);
+					for (int b = 0; b < parents.get(j).size(); b++) {
+						FaultSection second = parents.get(j).get(b);
+						if (!distAzCalc.isDistanceCached(first.getSectionId(), second.getSectionId())
+								&& LocationUtils.horzDistanceFast(centroids[i][a],
+										centroids[j][b]) > PARENT_COLOR_UNCACHED_CENTROID_CUTOFF_KM)
+							continue;
+						double distance = distAzCalc.getDistance(first, second);
+						Preconditions.checkState(Double.isFinite(distance) && distance >= 0,
+								"Invalid distance for sections %s and %s: %s",
+								first.getSectionId(), second.getSectionId(), distance);
+						minimum = Math.min(minimum, distance);
+						if (minimum == 0)
+							break;
+					}
+				}
+				distances[i][j] = minimum;
+				distances[j][i] = minimum;
 			}
 		});
+		return distances;
+	}
+
+	/** Gaussian locality, half weight at 7.5 km and about 0.007 at 20 km; no hard distance cutoff. */
+	static double parentColorDistanceWeight(double distance) {
+		double scaled = distance / PARENT_COLOR_DISTANCE_HALF_WEIGHT_KM;
+		return Math.exp(-Math.log(2d) * scaled * scaled);
+	}
+
+	/** Similarity only matters below a 0.2 gap in the CPT coordinate; larger gaps incur zero penalty. */
+	static double parentColorValuePenalty(double gap) {
+		double remaining = Math.max(0d, 1d - Math.abs(gap) / PARENT_COLOR_VALUE_GAP);
+		return remaining * remaining;
+	}
+
+	/** Minimize the weighted local color-conflict cost, preserving the seeded palette and color counts. */
+	static int[] improveParentColorAssignment(double[][] distances, float[] values, Random rand) {
+		int count = distances.length;
+		Preconditions.checkArgument(values.length == count);
+		int[] assignment = IntStream.range(0, count).toArray();
+		if (count < 2)
+			return assignment;
+
 		int[][] neighbors = new int[count][];
 		double[][] weights = new double[count][];
-		for (int i=0; i<count; i++) {
+		for (int i = 0; i < count; i++) {
 			int neighborCount = 0;
-			for (int j=0; j<count; j++) if (j != i && distances[i][j] < PARENT_COLOR_DISTANCE_CUTOFF_KM) neighborCount++;
+			for (int j = 0; j < count; j++)
+				if (j != i && parentColorDistanceWeight(distances[i][j]) > 0)
+					neighborCount++;
 			neighbors[i] = new int[neighborCount];
 			weights[i] = new double[neighborCount];
 			int index = 0;
-			for (int j=0; j<count; j++) if (j != i && distances[i][j] < PARENT_COLOR_DISTANCE_CUTOFF_KM) {
-				neighbors[i][index] = j;
-				double scaled = distances[i][j]/PARENT_COLOR_DISTANCE_SCALE_KM;
-				weights[i][index++] = Math.exp(-0.5*scaled*scaled);
+			for (int j = 0; j < count; j++) {
+				double weight = parentColorDistanceWeight(distances[i][j]);
+				if (j != i && weight > 0) {
+					neighbors[i][index] = j;
+					weights[i][index++] = weight;
+				}
 			}
 		}
 		// Precompute similarity in random-number space; colors are drawn from
 		// the CPT only after the final permutation has been selected.
 		double[][] similarities = new double[count][count];
-		for (int i=0; i<count; i++) {
-			for (int j=i; j<count; j++) {
-				double scaled = (values[i]-values[j])/PARENT_COLOR_VALUE_SCALE;
-				double similarity = Math.exp(-0.5*scaled*scaled);
+		for (int i = 0; i < count; i++) {
+			for (int j = i; j < count; j++) {
+				double similarity = parentColorValuePenalty(values[i] - values[j]);
 				similarities[i][j] = similarity;
 				similarities[j][i] = similarity;
 			}
 		}
 		double initialCost = 0d;
-		for (int i=0; i<count; i++) for (int k=0; k<neighbors[i].length; k++) {
-			int j = neighbors[i][k];
-			if (j > i) initialCost += weights[i][k]*similarities[i][j];
-		}
+		for (int i = 0; i < count; i++)
+			for (int k = 0; k < neighbors[i].length; k++) {
+				int j = neighbors[i][k];
+				if (j > i)
+					initialCost += weights[i][k] * similarities[i][j];
+			}
 		double cost = initialCost;
 		int accepted = 0;
-		for (long iter=0; iter<(long)count*1000; iter++) {
+		for (long iter = 0; iter < (long) count * 1000; iter++) {
 			int first = rand.nextInt(count), second = rand.nextInt(count);
-			if (first == second) continue;
+			if (first == second)
+				continue;
 			double delta = parentColorSwapDelta(first, second, assignment, neighbors, weights, similarities);
 			if (delta < -1e-12) {
 				int swap = assignment[first];
@@ -402,8 +454,8 @@ public class SectBySectDetailPlots extends AbstractRupSetPlot {
 				accepted++;
 			}
 		}
-		System.out.println("Parent map colors: "+count+" parents, "+accepted
-				+" swaps; nearby-color cost "+(float)initialCost+" -> "+(float)cost);
+		System.out.println("Parent map colors: " + count + " parents, " + accepted
+				+ " swaps; nearby-color cost " + (float) initialCost + " -> " + (float) cost);
 		return assignment;
 	}
 
@@ -412,15 +464,19 @@ public class SectBySectDetailPlots extends AbstractRupSetPlot {
 			int[][] neighbors, double[][] weights, double[][] similarities) {
 		double delta = 0d;
 		int firstColor = assignment[first], secondColor = assignment[second];
-		for (int k=0; k<neighbors[first].length; k++) {
+		for (int k = 0; k < neighbors[first].length; k++) {
 			int neighbor = neighbors[first][k];
-			if (neighbor != second) delta += weights[first][k]
-					*(similarities[secondColor][assignment[neighbor]]-similarities[firstColor][assignment[neighbor]]);
+			if (neighbor != second)
+				delta += weights[first][k]
+						* (similarities[secondColor][assignment[neighbor]]
+								- similarities[firstColor][assignment[neighbor]]);
 		}
-		for (int k=0; k<neighbors[second].length; k++) {
+		for (int k = 0; k < neighbors[second].length; k++) {
 			int neighbor = neighbors[second][k];
-			if (neighbor != first) delta += weights[second][k]
-					*(similarities[firstColor][assignment[neighbor]]-similarities[secondColor][assignment[neighbor]]);
+			if (neighbor != first)
+				delta += weights[second][k]
+						* (similarities[firstColor][assignment[neighbor]]
+								- similarities[secondColor][assignment[neighbor]]);
 		}
 		return delta;
 	}
