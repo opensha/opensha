@@ -21,13 +21,17 @@ import org.opensha.sha.earthquake.calc.recurInterval.EqkProbDistCalc;
 import org.opensha.sha.earthquake.faultSysSolution.FaultSystemSolution;
 import org.opensha.sha.earthquake.param.BPTAveragingTypeOptions;
 import org.opensha.sha.earthquake.param.BPTAveragingTypeParam;
+import org.opensha.sha.earthquake.param.RuptureGainTypeOptions;
+import org.opensha.sha.earthquake.param.RuptureGainTypeParam;
 
 import com.google.common.base.Preconditions;
 
 public class UCERF3_ProbabilityModel extends AbstractProbDistProbabilityModel implements ParameterChangeListener {
 	
-	final static boolean extrapolateCondProbs = true;
+	private int rupGainType = 0; // default to U3 gain
 	
+	final static boolean extrapolateCondProbs = true;
+		
 	/*
 	 * Parameters; currently keeping things simpler by not storing/updating primitive versions, can revisit
 	 * if that becomes a bottleneck.
@@ -37,6 +41,7 @@ public class UCERF3_ProbabilityModel extends AbstractProbDistProbabilityModel im
 	private EnumParameterizedModelarameter<HistoricalOpenIntervals, HistoricalOpenInterval> histOpenIntervalParam;
 	// TODO: refactor to remove BPT from the name of this and the corresponding enum
 	private BPTAveragingTypeParam averagingTypeParam;
+	private RuptureGainTypeParam ruptureGainTypeParam;
 	private DoubleParameter renewalModelBiasCorr;
 	
 	private ParameterList params;
@@ -101,6 +106,12 @@ public class UCERF3_ProbabilityModel extends AbstractProbDistProbabilityModel im
 		if (averagingTypeParam.getConstraint().size() > 1)
 			params.addParameter(averagingTypeParam);
 		
+		ruptureGainTypeParam = new RuptureGainTypeParam(); // defaults to U3
+    	rupGainType = 0; // set local primitive to U3
+		ruptureGainTypeParam.addParameterChangeListener(this);
+		if (ruptureGainTypeParam.getConstraint().size() > 1)
+			params.addParameter(ruptureGainTypeParam);
+		
 		renewalModelBiasCorr = new DoubleParameter("Renewal Model Bias Correction", 0.01, 100.0, Double.valueOf(1));
 		renewalModelBiasCorr.setInfo("The probabiliy for each rupture is multiplied by this value to correct for any bias inferred from Monte Carlo simulations");
 		renewalModelBiasCorr.setDefaultValue(1.0);
@@ -109,17 +120,40 @@ public class UCERF3_ProbabilityModel extends AbstractProbDistProbabilityModel im
 		
 		sectAreas = fltSysRupSet.getAreaForAllSections();
 	}
+	
+	
+	public void setBiasCorrection(double biasCorr) {
+		renewalModelBiasCorr.setValue(biasCorr);
+	}
+	
+	public double getBiasCorrection() {
+		return renewalModelBiasCorr.getValue();
+	}
 
+
+	/**
+	 * Renewal model bias correction is applied here (not in getProbabilityGain).
+	 */
 	@Override
-	public double getProbability(int ruptureIndex, double ruptureRate, long forecastStartTimeMillis, double durationYears) {
-		// for now just use gain, but could change that if it's more efficient or better in some way to calculate it separately
-		double gain = getProbabilityGain(ruptureIndex, forecastStartTimeMillis, durationYears);
-		return rateToNonPoissonProb(ruptureRate*gain, durationYears);
+	public double getProbability(int fltSysRupIndex, double ruptureRate, long forecastStartTimeMillis, double durationYears) {
+		double gain = getProbabilityGain(fltSysRupIndex, forecastStartTimeMillis, durationYears);
+		if(rupGainType==0) // UCERF3 gain definition
+			return rateToNonPoissonProbU3(ruptureRate*gain, durationYears)/renewalModelBiasCorr.getValue();
+		else if (rupGainType==1) // prob gain
+			return gain*rateToPoissonProb(ruptureRate, durationYears)/renewalModelBiasCorr.getValue();
+		else if (rupGainType==2) // rate gain
+			return rateToPoissonProb(gain*ruptureRate, durationYears)/renewalModelBiasCorr.getValue();
+		else
+			throw new RuntimeException("Bad rupGainType value (mut be 1, 2, or 3); yours is "+rupGainType);
 	}
 
 	@Override
+	/**
+	 * Renewal model bias correction is not applied here.
+	 */
 	public double getProbabilityGain(int fltSysRupIndex, long presentTimeMillis,
 			double durationYears) {
+		
 		final AperiodicityModel aperiodicityModel = aperiodicityParam.getValue();
 		final double aperiodicity = aperiodicityModel.getRuptureAperiodicity(fltSysRupIndex);
 		final RenewalModels renewalModel = getRenewalModelChoice();
@@ -138,14 +172,6 @@ public class UCERF3_ProbabilityModel extends AbstractProbDistProbabilityModel im
 		// this gets the cached value and is updated automatically if averagingTypeParam changes
 		double aveCondRecurInterval = getAveCondRecurIntervalForFltSysRups()[fltSysRupIndex];
 		
-//// PoissonAltTest TEST RIGHT HERE
-//double ex = durationYears/aveCondRecurInterval;
-//double cp = 1 - Math.exp(-ex);
-//double g = cp/ex;
-////System.out.println("working");
-//if(true)
-//	return g;
-				
 		// get aveTimeSinceLastWhereKnownYears
 		double aveTimeSinceLastWhereKnownYears;
 		double aveNormTimeSinceLastEventWhereKnown=Double.NaN;
@@ -167,13 +193,14 @@ public class UCERF3_ProbabilityModel extends AbstractProbDistProbabilityModel im
 				if (aveNormTimeSinceLast) {
 					tmpSumDOLE += area*DurationUnits.YEARS.fromMillis(presentTimeMillis-dateOfLast)*sectlongTermPartRates[s];
 //// DEBUG
-//if(fltSysRupIndex==441381) {
+//if(fltSysRupIndex==482173) {
+//	double MILLISEC_TO_YEARS = 1.0/(365.25*24*60*60*1000);
 //	double nts = ((double)(presentTimeMillis-dateOfLast)*MILLISEC_TO_YEARS)*sectlongTermPartRates[s];
 //int yrLast = (int)(((double)dateOfLast*MILLISEC_TO_YEARS))+1970;
 //System.out.println("here\t"+s+"\t"+yrLast+"\t"+(float)(1.0/sectlongTermPartRates[s])+"\t"+(float)nts
 //		+"\t"+(float)area+"\t"+fltSysRupSet.getFaultSectionData(s).getName());
 //}			
-				} else {
+				} else { // average time since
 					tmpSumDOLE += (double)dateOfLast*area;
 				}
 				totRupAreaWithDateOfLast += area;
@@ -181,12 +208,25 @@ public class UCERF3_ProbabilityModel extends AbstractProbDistProbabilityModel im
 			}
 			else {
 				allSectionsHadDateOfLast = false;
+				
+//// DEBUG
+//if(fltSysRupIndex==482173) {
+//double MILLISEC_TO_YEARS = 1.0/(365.25*24*60*60*1000);
+//double nts = ((double)(presentTimeMillis-dateOfLast)*MILLISEC_TO_YEARS)*sectlongTermPartRates[s];
+//int yrLast = (int)(((double)dateOfLast*MILLISEC_TO_YEARS))+1970;
+//System.out.println("here\t"+s+"\t"+yrLast+"\t"+(float)(1.0/sectlongTermPartRates[s])+"\t"+(float)nts
+//	+"\t"+(float)area+"\t"+fltSysRupSet.getFaultSectionData(s).getName());
+//}			
+				
 			}
 		}
 		if (numWithDateOfLast > 0) {
 			if (aveNormTimeSinceLast) {
 				aveNormTimeSinceLastEventWhereKnown = tmpSumDOLE/totRupAreaWithDateOfLast; 
-				aveTimeSinceLastWhereKnownYears = aveNormTimeSinceLastEventWhereKnown*aveCondRecurInterval;
+				// the following has misleading name if not all sections have DOLE and RIs differ on those sections.
+				// For example, if one section w/ no DOLE has very high RI, ave time since last will be much greater
+				// than it actually is where known due to higher aveCondRI.
+				aveTimeSinceLastWhereKnownYears = aveNormTimeSinceLastEventWhereKnown*aveCondRecurInterval;  // this is misleading if not all sections had date of last
 			} else {
 				long aveDOLE = Math.round(tmpSumDOLE/totRupAreaWithDateOfLast);  // epoch millis
 				aveTimeSinceLastWhereKnownYears = DurationUnits.YEARS.fromMillis(presentTimeMillis-aveDOLE);
@@ -202,8 +242,7 @@ public class UCERF3_ProbabilityModel extends AbstractProbDistProbabilityModel im
 				|| aveTimeSinceLastWhereKnownYears >= 0, "aveTimeSinceLastWhereKnownYears=%s", aveTimeSinceLastWhereKnownYears);
 		
 		double expNum = durationYears/aveCondRecurInterval;
-//expNum = 1 - Math.exp(-expNum);
-
+		
 		float fractAreaWithDateOfLast = (float)(totRupAreaWithDateOfLast/totRupArea);
 		
 		double probGain;
@@ -271,7 +310,7 @@ public class UCERF3_ProbabilityModel extends AbstractProbDistProbabilityModel im
 							condProbTemp = computeCondProbFast(normProbDistCalc, 1.0, aveNormTS, durationYears/aveCondRecurInterval, aperiodicity, true);
 							extrapolated = true;
 						}
-						sumCondProbGain += (condProbTemp/expNum)*relProbForTimeSinceLast;
+						sumCondProbGain += (condProbTemp/expNum)*relProbForTimeSinceLast; // including expNum here has no influence on result
 						totWeight += relProbForTimeSinceLast;
 				
 // DEBUGGING
@@ -317,8 +356,8 @@ public class UCERF3_ProbabilityModel extends AbstractProbDistProbabilityModel im
 				probGain = sumCondProbGain/totWeight;
 				condProb = probGain*expNum;
 
-// DEBUGGING				
-//if(fltSysRupIndex==513447) {
+//// DEBUGGING				
+//if(fltSysRupIndex==482173) {
 //	System.out.println("NEW HERE2:\t"+aperiodicity+"\t"+durationYears+"\t"+aveCondRecurInterval+"\t"+probGain+"\t"+sumCondProbGain+"\t"+totWeight);
 //}
 
@@ -359,9 +398,15 @@ public class UCERF3_ProbabilityModel extends AbstractProbDistProbabilityModel im
 			}
 		}
 		
-//// TEST RIGHT HERE
-//condProb = 1 - Math.exp(-expNum);
-//probGain = condProb/expNum;
+		// Convert to other gain types
+		if(rupGainType == 1)
+			probGain = condProb/(1-Math.exp(-expNum)); 
+		else if(rupGainType==2)  // change to rate gain
+			probGain = -Math.log(1-condProb)/expNum;
+
+		// Override misleading aveTimeSinceLastWhereKnownYears (noted above)
+		if(aveNormTimeSinceLast && !allSectionsHadDateOfLast)
+			aveTimeSinceLastWhereKnownYears=Double.NaN;
 		
 		if (saveDebugInfo) {
 			// csv file line
@@ -383,18 +428,14 @@ public class UCERF3_ProbabilityModel extends AbstractProbDistProbabilityModel im
 			this.debugString = str;
 		
 //// DEBUG
-//if(fltSysRupIndex==441381) {
-//	System.out.println("Rup 441381 debugString values:\n"+str+"\\n");
-////	System.exit(0);
+//if(fltSysRupIndex==482173) {
+//	System.out.println("Rup 482173 debugString values:\n"+str+"\\n");
 //}
 			
 		}
 		
 		if(Double.isNaN(probGain))
 			throw new RuntimeException("probGain=NaN for fltSysRupIndex="+fltSysRupIndex);
-		
-		if(renewalModelBiasCorr.getValue() != 1.0)
-			probGain *= renewalModelBiasCorr.getValue();
 		
 		return probGain;
 	}
@@ -520,6 +561,22 @@ public class UCERF3_ProbabilityModel extends AbstractProbDistProbabilityModel im
 	public void parameterChange(ParameterChangeEvent event) {
 		if (event.getParameter() == averagingTypeParam) {
 			cachedAveRupCondRecurIntervals = null;
+		}
+		else if(event.getParameter() == ruptureGainTypeParam) {
+			RuptureGainTypeOptions choice = ruptureGainTypeParam.getValue();
+	        switch (choice) {
+	            case U3:
+	            	rupGainType = 0;
+	                break;
+	            case PROB:
+	            	rupGainType = 1;
+	                break;
+	            case RATE:
+	            	rupGainType = 2;
+	                break;
+	            default:
+	                throw new RuntimeException("Invalid RuptureGainTypeOption: "+choice);
+	        }
 		}
 	}
 
@@ -650,6 +707,15 @@ public class UCERF3_ProbabilityModel extends AbstractProbDistProbabilityModel im
 	public void setAveragingTypeChoice(BPTAveragingTypeOptions modelChoice) {
 		this.averagingTypeParam.setValue(modelChoice);
 	}
+	
+	/**
+	 * Sets the rupture gain type choice to the passed in value
+	 * @param rupGainChoice
+	 */
+	public void setRuptureGainTypeChoice(RuptureGainTypeOptions rupGainChoice) {
+		this.ruptureGainTypeParam.setValue(rupGainChoice);
+	}
+
 	
 	/**
 	 * Enables storage of debug information for the most recent call to {@link #getProbabilityGain(int, long, double)},

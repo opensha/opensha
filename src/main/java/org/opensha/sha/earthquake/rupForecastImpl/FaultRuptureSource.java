@@ -147,7 +147,8 @@ extends ProbEqkSource {
 	
 	/**
 	 * Constructor - this produces a separate rupture for each mag in the mag-freq-dist.
-	 * This source is set as Poissonian.
+	 * It no longer makes sense to pass in a non Poisson model but this options is kept 
+	 * because it was used in UCERF3 and perhaps earlier models
 	 * @param magnitude-frequency distribution
 	 * @param ruptureSurface - any EvenlyGriddedSurface representation of the fault
 	 * @param rake - average rake of the ruptures
@@ -177,7 +178,7 @@ extends ProbEqkSource {
 				if (isPoissonian)
 					prob = 1 - Math.exp( -duration * magDist.getY(i));
 				else
-					prob = Math.min(1d, magDist.getY(i)*duration);
+					prob = Math.min(1d, magDist.getY(i)*duration); // this is the UCERF3 specification
 				ProbEqkRupture probEqkRupture = new ProbEqkRupture();
 				probEqkRupture.setAveRake(rake);
 				probEqkRupture.setRuptureSurface(ruptureSurface);
@@ -200,7 +201,7 @@ extends ProbEqkSource {
 	 * @param ruptureSurface - any EvenlyGriddedSurface representation of the fault
 	 * @param rake - average rake of the ruptures
 	 */
-	public FaultRuptureSource(double prob, IncrementalMagFreqDist magDist,
+	public FaultRuptureSource(double prob, DiscretizedFunc magDist,
 			RuptureSurface ruptureSurface,
 			double rake) {
 

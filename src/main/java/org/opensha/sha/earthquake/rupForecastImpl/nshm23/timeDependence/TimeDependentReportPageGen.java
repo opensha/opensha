@@ -24,6 +24,7 @@ import org.jfree.chart.ui.RectangleAnchor;
 import org.jfree.data.Range;
 import org.opensha.commons.data.WeightedList;
 import org.opensha.commons.data.TimeSpan.DurationUnits;
+import org.opensha.commons.data.function.AbstractDiscretizedFunc;
 import org.opensha.commons.data.function.ArbDiscrEmpiricalDistFunc;
 import org.opensha.commons.data.function.DefaultXY_DataSet;
 import org.opensha.commons.data.function.DiscretizedFunc;
@@ -2006,7 +2007,7 @@ public class TimeDependentReportPageGen {
 		String headerString = "";
 		headerString += "srcIndex,";	
 		headerString += "longTermRate,";	
-		headerString += "gainTest,";	
+		headerString += "prob,";	
 		headerString += "numRup";	
 		if (probModel instanceof UCERF3_ProbabilityModel) {
 			// Now from ProbabilityModelsCalc debug etc.
@@ -2041,20 +2042,22 @@ public class TimeDependentReportPageGen {
 			}
 			for(int s=0;s<erf.getNumFaultSystemSources();s++) {
 				int fsrIndex = erf.getFltSysRupIndexForSource(s);
-				double probGainTest = probModel.getProbabilityGain(fsrIndex, erf.getTimeSpan().getStartTimeInMillis(), duration);		
-				double testRate=0;  // this should equal fss rate time gain
-				for(int r=0;r<erf.getSource(s).getNumRuptures();r++) {
-					double prob = erf.getSource(s).getRupture(r).getProbability();
-					testRate+=prob/duration;
-				}
-				testRate /= probGainTest;
-				double testRateNormDiff = Math.abs(testRate-sol.getRateForRup(fsrIndex))/testRate;
-				if(probGainTest > 1e-16 && testRateNormDiff>1e-6) {
-					throw new RuntimeException("long-term rate discrepancy for srcID="+s+"; "+((float)testRate)+" vs "+((float)sol.getRateForRup(fsrIndex))+"; probGainTest="+probGainTest);
-				}
+				double rupProb = probModel.getProbability(fsrIndex, sol.getRateForRup(fsrIndex), erf.getTimeSpan().getStartTimeInMillis(), duration);
+//				double probGainTest = probModel.getProbabilityGain(fsrIndex, erf.getTimeSpan().getStartTimeInMillis(), duration);	
+//				// DOESN"T YET WORK WITH ALT GAINS:
+//				double testRate=0;  // this should equal fss rate time gain
+//				for(int r=0;r<erf.getSource(s).getNumRuptures();r++) {
+//					double prob = erf.getSource(s).getRupture(r).getProbability();
+//					testRate+=prob/duration;
+//				}
+//				testRate /= probGainTest;
+//				double testRateNormDiff = Math.abs(testRate-sol.getRateForRup(fsrIndex))/testRate;
+//				if(probGainTest > 1e-16 && testRateNormDiff>1e-6) {
+//					throw new RuntimeException("long-term rate discrepancy for srcID="+s+"; "+((float)testRate)+" vs "+((float)sol.getRateForRup(fsrIndex))+"; probGainTest="+probGainTest);
+//				}
 				double rupAveSlipRate = rupSet.getAveSlipRateForRup(fsrIndex);
 				String srcName = erf.getSource(s).getName();
-				String line = s+","+sol.getRateForRup(fsrIndex)+","+probGainTest+","+erf.getSource(s).getNumRuptures();
+				String line = s+","+sol.getRateForRup(fsrIndex)+","+rupProb+","+erf.getSource(s).getNumRuptures();
 				if(probModel instanceof UCERF3_ProbabilityModel) {
 					String calcDebugString = ((UCERF3_ProbabilityModel)probModel).getDebugString();
 					String[] strParseArray = StringUtils.split(calcDebugString,",");
@@ -3052,7 +3055,7 @@ public class TimeDependentReportPageGen {
 	 * 
 	 * @return DiscretizedFunc[] - cumulative distribution function for each section index
 	 */
-	public static DiscretizedFunc[] getNSHM23_WUS_SectRI_CumDistFuncArray() {
+	public static ArbDiscrEmpiricalDistFunc[] getNSHM23_WUS_SectRI_ArbDistFuncArray() {
 //		long time = System.currentTimeMillis();
 		
 		File solfile = new File("/Users/field/nshm-haz_data/results_WUS_FM_v3_branch_averaged.zip");
@@ -3078,7 +3081,6 @@ public class TimeDependentReportPageGen {
 //				System.out.println(s+"\t"+name+"\t"+nameTest);
 //		}
 //		System.exit(-1);
-
 		
 		BranchAveragingOrder branches = sol.requireModule(BranchAveragingOrder.class);
 		BranchSectParticMFDs sectParticMFDs = sol.requireModule(BranchSectParticMFDs.class);
@@ -3101,22 +3103,105 @@ public class TimeDependentReportPageGen {
 			for (int s=0; s<numSects; s++) {
 				IncrementalMagFreqDist sectParticMFD = sectParticMFDs.getSectionMFD(b, s);
 				Preconditions.checkNotNull(sectParticMFD);
-				empDistFuncArray[s].set(1.0/sectParticMFD.getTotalIncrRate(),weight);
+				double rate =sectParticMFD.getTotalIncrRate(); 
+				if(rate>0)// avoid inf RIs
+					empDistFuncArray[s].set(1.0/rate,weight);
 //				int parentID = rupSet.getFaultSectionData(s).getParentSectionId();
 //				IncrementalMagFreqDist parentParticMFD = parentParticMFDs.getSectionMFD(b, parentID);
 //				Preconditions.checkNotNull(parentParticMFD);
 			}
 		}
+//		time = System.currentTimeMillis()-time;
+//		System.out.println("took "+time/1000+" seconds; sumWeight = "+sumWeight);
+		
+		return empDistFuncArray;
+	}
+	
+	
+	public static DiscretizedFunc[] getNSHM23_WUS_SectRI_CumDistFuncArray() {
+		ArbDiscrEmpiricalDistFunc[] empDistFuncArray = getNSHM23_WUS_SectRI_ArbDistFuncArray();
+		int numSects = empDistFuncArray.length;
 		// convert to cumulative distributions
 		DiscretizedFunc[] empCumDistArray = new DiscretizedFunc[numSects];
 		for(int s=0;s<numSects;s++)
 			empCumDistArray[s] = empDistFuncArray[s].getCumDist();
-		
-//		time = System.currentTimeMillis()-time;
-//		System.out.println("took "+time/1000+" seconds; sumWeight = "+sumWeight);
-		
 		return empCumDistArray;
 	}
+	
+	
+	public static HistogramFunction getNSHM23_WUS_SectRI_aveNormRI_Distibution() {
+		ArbDiscrEmpiricalDistFunc[] empDistFuncArray = getNSHM23_WUS_SectRI_ArbDistFuncArray();
+		int numSects = empDistFuncArray.length;
+		HistogramFunction histFuncLogx = new HistogramFunction(-3.0, 9.0, 1201);
+		for(int s=0;s<numSects;s++) {
+			ArbDiscrEmpiricalDistFunc logValsAndWts = new ArbDiscrEmpiricalDistFunc();
+			for(int i=0;i<empDistFuncArray[s].size();i++) {
+				logValsAndWts.set(Math.log10(empDistFuncArray[s].getX(i)),empDistFuncArray[s].getY(i));
+			}
+
+			double mean = Math.pow(10,logValsAndWts.getMean());
+//			double mean = empDistFuncArray[s].getMean();
+//			System.out.println(s+"\t"+mean);
+			if(Double.isNaN(mean) || mean==0 || Double.isInfinite(mean)) {
+				System.out.println("HERE\n"+empDistFuncArray[s].toString());
+				throw new RuntimeException("mean=NaN or 0; "+mean);
+			}
+			for(int i=0;i<empDistFuncArray[s].size();i++) {
+//				if(Double.isNaN(empDistFuncArray[s].getX(i)))
+//					continue;
+				double x = empDistFuncArray[s].getX(i)/mean; // normalize
+//				if(x<histFunc.getMaxX())
+//					histFunc.add(x,empDistFuncArray[s].getY(i));
+//				else // put in last bin
+//					histFunc.add(histFunc.getMaxX(),empDistFuncArray[s].getY(i));
+				double logX = Math.log10(x);
+				if(logX<histFuncLogx.getMinX()) {
+					histFuncLogx.add(0,empDistFuncArray[s].getY(i));
+//					throw new RuntimeException(s+" has Low Values: (num="+empDistFuncArray[s].size()+")\n"+empDistFuncArray[s].toString());
+				}
+				else if(logX>histFuncLogx.getMaxX())
+					histFuncLogx.add(histFuncLogx.getMaxX(),empDistFuncArray[s].getY(i));
+				else
+					histFuncLogx.add(logX,empDistFuncArray[s].getY(i));
+			}
+		}
+System.out.println("getNSHM23_WUS_SectRI_aveNormRI_Distibution:\t"+histFuncLogx.computeMean()+"\t"+histFuncLogx.computeStdDev()+"\t"+histFuncLogx.computeCOV());
+
+ArrayList<XY_DataSet> funcs = new ArrayList<XY_DataSet>();
+funcs.add(histFuncLogx);
+ArrayList<PlotCurveCharacterstics> plotChars = new ArrayList<PlotCurveCharacterstics>();
+plotChars.add(new PlotCurveCharacterstics(PlotLineType.SOLID, 2f, Color.RED));
+ProbModelsPlottingUtils.writeAndOrPlotFuncs(funcs, plotChars, "Test", "log10(RI)", "Density",
+		null,null,false,false,5,4,null, true);
+
+HistogramFunction cdfFuncLogX = histFuncLogx.getCumulativeDistFunctionWithHalfBinOffset();
+cdfFuncLogX.scale(1.0/cdfFuncLogX.getMaxY());
+ArrayList<XY_DataSet> funcs2 = new ArrayList<XY_DataSet>();
+funcs2.add(cdfFuncLogX);
+ProbModelsPlottingUtils.writeAndOrPlotFuncs(funcs2, plotChars, "Test", "log10(RI)", "CDF",
+		null,null,false,false,5,4,null, true);
+
+ArbDiscrEmpiricalDistFunc cdfFuncLinearX = new ArbDiscrEmpiricalDistFunc();
+for(int i=0;i<cdfFuncLogX.size();i++)
+	cdfFuncLinearX.set(Math.pow(10,cdfFuncLogX.getX(i)),cdfFuncLogX.getY(i));
+ArrayList<XY_DataSet> funcs3 = new ArrayList<XY_DataSet>();
+funcs3.add(cdfFuncLinearX);
+ProbModelsPlottingUtils.writeAndOrPlotFuncs(funcs3, plotChars, "Test", "RI", "CDF",
+		null,null,false,false,5,4,null, true);
+
+
+//try {
+//	AbstractDiscretizedFunc.writeSimpleFuncFile(histFuncLogx, "testRightHereLogRI_Alt");bla
+//} catch (IOException e) {
+//	e.printStackTrace();
+//}
+
+		return histFuncLogx;
+	}
+
+	
+	
+
 	
 	/**
 	 * This provides the cumulative distribution of parent section average recurrence intervals

@@ -14,11 +14,16 @@ import org.opensha.commons.data.TimeSpan;
 import org.opensha.commons.data.function.DiscretizedFunc;
 import org.opensha.commons.eq.MagUtils;
 import org.opensha.commons.param.event.ParameterChangeEvent;
+import org.opensha.sha.earthquake.ProbEqkSource;
 import org.opensha.sha.earthquake.aftershocks.MagnitudeDependentAftershockFilter;
 import org.opensha.sha.earthquake.faultSysSolution.FaultSystemRupSet;
 import org.opensha.sha.earthquake.faultSysSolution.FaultSystemSolution;
 import org.opensha.sha.earthquake.faultSysSolution.erf.BaseFaultSystemSolutionERF;
+import org.opensha.sha.earthquake.faultSysSolution.erf.ProxyRupsFaultRuptureSource;
+import org.opensha.sha.earthquake.faultSysSolution.erf.td.TimeDepUtils;
 import org.opensha.sha.earthquake.faultSysSolution.modules.ModSectMinMags;
+import org.opensha.sha.earthquake.faultSysSolution.modules.ProxyFaultSectionInstances;
+import org.opensha.sha.earthquake.faultSysSolution.modules.RupSetTectonicRegimes;
 import org.opensha.sha.earthquake.param.AleatoryMagAreaStdDevParam;
 import org.opensha.sha.earthquake.param.ApplyGardnerKnopoffAftershockFilterParam;
 import org.opensha.sha.earthquake.param.BPTAveragingTypeOptions;
@@ -28,8 +33,10 @@ import org.opensha.sha.earthquake.param.MagDependentAperiodicityOptions;
 import org.opensha.sha.earthquake.param.MagDependentAperiodicityParam;
 import org.opensha.sha.earthquake.param.ProbabilityModelOptions;
 import org.opensha.sha.earthquake.param.ProbabilityModelParam;
+import org.opensha.sha.earthquake.rupForecastImpl.FaultRuptureSource;
 import org.opensha.sha.faultSurface.FaultSection;
 import org.opensha.sha.magdist.GaussianMagFreqDist;
+import org.opensha.sha.util.TectonicRegionType;
 
 import com.google.common.base.Preconditions;
 
@@ -467,9 +474,124 @@ public class FaultSystemSolutionERF extends BaseFaultSystemSolutionERF {
 		}
 		return super.getFaultSysRupMFD(fltSystRupIndex);
 	}
+	
+	
+	/**
+	 * Determines if the given rupture rate gain is valid. Default implementation ensures that the gain is >0; if rate
+	 * gains of 0 are expected in a particular subclass (e.g., ETAS right after a rupture occurred), override this.
+	 * 
+	 * @param rateGain
+	 * @param fltSystRupIndex
+	 * @param duration
+	 * @return
+	 */
+	protected boolean isRateGainValid(double rateGain, int fltSystRupIndex, double duration) {
+		return rateGain >= 0d;
+	}
 
-
+	
+	/**
+	 * Creates a fault source.
+	 * @param iSource - source index in ERF
+	 * @return
+	 */
 	@Override
+	protected ProbEqkSource makeFaultSystemSource(int iSource) {
+		FaultSystemRupSet rupSet = faultSysSolution.getRupSet();
+		int fltSystRupIndex = fltSysRupIndexForSource[iSource];
+		
+		double meanMag = rupSet.getMagForRup(fltSystRupIndex);	// this is the average if there are more than one mags
+		
+		DiscretizedFunc rupMFD = getFaultSysRupMFD(fltSystRupIndex);
+		
+		double duration = timeSpan.getDuration();
+		
+		double rateGain = getFaultSysRupRateGain(fltSystRupIndex);
+		boolean isPoisson = isFaultSysRupPoisson(fltSystRupIndex);
+		
+		if(isPoisson && rateGain != 1.0)
+			throw new RuntimeException("Poisson rateGain not equal 1.0; rateGain="+rateGain);
+		
+		Preconditions.checkState(isRateGainValid(rateGain, fltSystRupIndex, duration),
+				"Bad probGain=%s for rupIndex=%s, duration=%s", rateGain, fltSystRupIndex, duration);
+		
+		boolean proxyRups = false;
+		ProxyFaultSectionInstances proxySectsModule = null;
+		if (useProxyRuptures) {
+			if (proxySectsModuleOptional == null) {
+				synchronized (this) {
+					if (proxySectsModuleOptional == null) {
+						// haven't yet checked to see if we have them, do that now
+						proxySectsModuleOptional = faultSysSolution.getRupSet().getOptionalModule(ProxyFaultSectionInstances.class);
+					}
+				}
+			}
+			if (proxySectsModuleOptional.isPresent()) {
+				proxySectsModule = proxySectsModuleOptional.get();
+				proxyRups = proxySectsModule.rupHasProxies(fltSystRupIndex);
+			}
+		}
+		
+		double rake = rupSet.getAveRakeForRup(fltSystRupIndex);
+		
+		ProbEqkSource src;
+		if (rupMFD == null || rupMFD.size() < 2) {
+			// simple case, single rupture
+			double annualRate = rateGain*longTermRateOfFltSysRupInERF[fltSystRupIndex];
+			
+			if (proxyRups) {
+				List<? extends FaultSection> origSects = rupSet.getFaultSectionDataForRupture(fltSystRupIndex);
+				List<List<FaultSection>> proxyRupSects = proxySectsModule.getRupProxySects(fltSystRupIndex);
+				src = new ProxyRupsFaultRuptureSource(origSects, proxyRupSects,
+						meanMag, annualRate, rake, duration, isPoisson, faultGridSpacing, aseisReducesArea);
+			} else {
+				double prob;
+				if (isPoisson)
+					prob = TimeDepUtils.rateToPoissonProb(annualRate, duration);
+				else
+					prob = TimeDepUtils.rateToNonPoissonProbU3(annualRate, duration);
+				src = new FaultRuptureSource(meanMag, 
+						rupSet.getSurfaceForRupture(fltSystRupIndex, faultGridSpacing, aseisReducesArea), 
+						rake, prob, isPoisson);
+			}
+		} else {
+			// we have multiple magnitudes
+			DiscretizedFunc rupMFDcorrected = rupMFD;
+			if (rateGain != 1d) {
+				rupMFDcorrected = rupMFD.deepClone();
+				rupMFDcorrected.scale(rateGain);
+			}
+			
+			if (proxyRups) {
+				List<? extends FaultSection> origSects = rupSet.getFaultSectionDataForRupture(fltSystRupIndex);
+				List<List<FaultSection>> proxyRupSects = proxySectsModule.getRupProxySects(fltSystRupIndex);
+				src = new ProxyRupsFaultRuptureSource(origSects, proxyRupSects,
+						rupMFDcorrected, rake, duration, isPoisson, faultGridSpacing, aseisReducesArea);
+			} else {
+				src = new FaultRuptureSource(rupMFDcorrected, 
+						rupSet.getSurfaceForRupture(fltSystRupIndex, faultGridSpacing, aseisReducesArea),
+						rake, duration, isPoisson);
+			}
+		}
+		
+		// set the name
+		if (src instanceof FaultRuptureSource)
+			((FaultRuptureSource)src).setName(getFaultSysSourceName(fltSystRupIndex));
+		else if (src instanceof ProxyRupsFaultRuptureSource)
+			((ProxyRupsFaultRuptureSource)src).setName("Proxy "+getFaultSysSourceName(fltSystRupIndex));
+		
+		RupSetTectonicRegimes tectonics = rupSet.getModule(RupSetTectonicRegimes.class);
+		if (tectonics != null) {
+			// set the tectonic regime
+			TectonicRegionType regime = tectonics.get(fltSystRupIndex);
+			if (regime != null)
+				src.setTectonicRegionType(regime);
+		}
+		return src;
+	}
+
+
+
 	protected double getFaultSysRupRateGain(int fltSystRupIndex) {
 		double aftRateCorr = 1.0;
 		if(applyAftershockFilter)

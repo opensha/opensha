@@ -15,19 +15,42 @@ public class TimeDepUtils {
 	 * @return
 	 */
 	public static double rateToPoissonProb(double annualRate, double durationYears) {
-		return 1.0-Math.exp(-annualRate*durationYears);
+		// this is a numerically safe version of 1-Math.exp(annualRate*durationYears);
+		return -Math.expm1(-annualRate*durationYears);
+		
+//		Previous numerically safe approach
+//		if(annualRate*durationYears>1e-10)
+//			return 1.0-Math.exp(-annualRate*durationYears);
+//		else
+//			return annualRate*durationYears;
 	}
 	
 	/**
-	 * This computes the non-poisson probability for the given annual rate, just rate*duration but ensuring
-	 * that it doesn't exceed 1. This was coppied from the original FaultSystemSolution implementation
-	 * 
-	 * TODO: Ned, make sure this is correct
+	 * Computes Poisson rate from probability
+	 * @param prob
+	 * @param duration
+	 * @return
+	 */
+	public static double probToPoissonRate(double prob, double duration) {
+		// this is a numerically safe version of -Math.log(1-prob)/duration;;
+		return -Math.log1p(-prob)/duration;
+		
+//		Previous numerically safe approach
+//		if(prob>1e-10)
+//			return -Math.log(1-prob)/duration;
+//		else
+//			return prob/duration;
+	}
+	
+	/**
+	 * This computes the non-poisson probability for the given annual rate, assuming a UCERF3 probability
+	 * gain has been applied to the rupture.  The cap at 1.0 is not needed because this cannot happen
+	 * with the UCERF3 methodology, but it's included nonetheless (it should probably throw and exception)
 	 * @param annualRate
 	 * @param durationYears
 	 * @return
 	 */
-	public static double rateToNonPoissonProb(double annualRate, double durationYears) {
+	public static double rateToNonPoissonProbU3(double annualRate, double durationYears) {
 		return Math.min(1d, annualRate*durationYears);
 	}
 	

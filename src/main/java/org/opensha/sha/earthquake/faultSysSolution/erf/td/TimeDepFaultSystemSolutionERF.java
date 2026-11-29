@@ -207,11 +207,10 @@ public class TimeDepFaultSystemSolutionERF extends BaseFaultSystemSolutionERF {
 	}
 	
 	@Override
-	protected double getFaultSysRupRateGain(int fltSystRupIndex) {
+	protected double getFaultSysRupProb(int fltSystRupIndex) {
 		double duration = timeSpan.getDuration();
 		long startTime = isPoisson() ? Long.MIN_VALUE : timeSpan.getStartTimeInMillis();
-		
-		return probModel.getProbabilityGain(fltSystRupIndex, startTime, duration);
+		return probModel.getProbability(fltSystRupIndex, longTermRateOfFltSysRupInERF[fltSystRupIndex], startTime, duration);
 	}
 
 	@Override

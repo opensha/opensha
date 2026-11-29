@@ -60,7 +60,7 @@ public class WG02_ProbabilityModel extends AbstractProbDistProbabilityModel impl
 	public double getProbability(int ruptureIndex, double ruptureRate, long forecastStartTimeMillis, double durationYears) {
 		// for now just use gain, but could change that if it's more efficient or better in some way to calculate it separately
 		double gain = getProbabilityGain(ruptureIndex, forecastStartTimeMillis, durationYears);
-		return TimeDepUtils.rateToNonPoissonProb(ruptureRate*gain, durationYears);
+		return TimeDepUtils.rateToNonPoissonProbU3(ruptureRate*gain, durationYears);
 	}
 
 	@Override

@@ -46,7 +46,9 @@ import org.opensha.sha.earthquake.rupForecastImpl.FaultRuptureSource;
 import org.opensha.sha.earthquake.util.GridCellSupersamplingSettings;
 import org.opensha.sha.earthquake.util.GriddedSeismicitySettings;
 import org.opensha.sha.faultSurface.FaultSection;
+import org.opensha.sha.faultSurface.RuptureSurface;
 import org.opensha.sha.faultSurface.utils.ptSrcCorr.PointSourceDistanceCorrections;
+import org.opensha.sha.magdist.IncrementalMagFreqDist;
 import org.opensha.sha.util.TectonicRegionType;
 
 import com.google.common.base.Preconditions;
@@ -722,14 +724,14 @@ public class BaseFaultSystemSolutionERF extends AbstractNthRupERF {
 	}
 	
 	/**
-	 * This returns the rate gain for the given fault system rupture index, e.g. due to time-dependence or aftershock
-	 * corrections. Default implementation returns 1 (any time-dependence is handled by subclasses)
+	 * This returns the probability for the given fault system rupture index. 
+	 * Default here to Poisson.
 	 * 
 	 * @param fltSystRupIndex
-	 * @return rate gain
+	 * @return probability
 	 */
-	protected double getFaultSysRupRateGain(int fltSystRupIndex) {
-		return 1d;
+	protected double getFaultSysRupProb(int fltSystRupIndex) {
+		return TimeDepUtils.rateToPoissonProb(longTermRateOfFltSysRupInERF[fltSystRupIndex],timeSpan.getDuration());
 	}
 	
 	/**
@@ -750,19 +752,6 @@ public class BaseFaultSystemSolutionERF extends AbstractNthRupERF {
 	}
 	
 	/**
-	 * Determines if the given rupture rate gain is valid. Default implementation ensures that the gain is >0; if rate
-	 * gains of 0 are expected in a particular subclass (e.g., ETAS right after a rupture occurred), override this.
-	 * 
-	 * @param rateGain
-	 * @param fltSystRupIndex
-	 * @param duration
-	 * @return
-	 */
-	protected boolean isRateGainValid(double rateGain, int fltSystRupIndex, double duration) {
-		return rateGain >= 0d;
-	}
-	
-	/**
 	 * Creates a fault source.
 	 * @param iSource - source index in ERF
 	 * @return
@@ -777,14 +766,11 @@ public class BaseFaultSystemSolutionERF extends AbstractNthRupERF {
 		
 		double duration = timeSpan.getDuration();
 		
-		double rateGain = getFaultSysRupRateGain(fltSystRupIndex);
+		double rupProb = getFaultSysRupProb(fltSystRupIndex);
 		boolean isPoisson = isFaultSysRupPoisson(fltSystRupIndex);
 		
-		if(isPoisson && rateGain != 1.0)
-			throw new RuntimeException("Poisson rateGain not equal 1.0; rateGain="+rateGain);
-		
-		Preconditions.checkState(isRateGainValid(rateGain, fltSystRupIndex, duration),
-				"Bad probGain=%s for rupIndex=%s, duration=%s", rateGain, fltSystRupIndex, duration);
+		Preconditions.checkState(rupProb>=0 && rupProb<=1,
+				"rupProb is outside range of 0 to 1; rupProb=%s for rupIndex=%s, duration=%s", rupProb, fltSystRupIndex, duration);
 		
 		boolean proxyRups = false;
 		ProxyFaultSectionInstances proxySectsModule = null;
@@ -807,41 +793,50 @@ public class BaseFaultSystemSolutionERF extends AbstractNthRupERF {
 		
 		ProbEqkSource src;
 		if (rupMFD == null || rupMFD.size() < 2) {
-			// simple case, single rupture
-			double annualRate = rateGain*longTermRateOfFltSysRupInERF[fltSystRupIndex];
-			
 			if (proxyRups) {
 				List<? extends FaultSection> origSects = rupSet.getFaultSectionDataForRupture(fltSystRupIndex);
 				List<List<FaultSection>> proxyRupSects = proxySectsModule.getRupProxySects(fltSystRupIndex);
+				// This checks for TD model.  Need to decide if proxy rups are independent or mutually exclusive
+				// This only matters if probability of second event is non negligible
+				if(!isPoisson)
+					throw new RuntimeException("Not yet supported; need to decide how to handle time dependence");
+				double rate = TimeDepUtils.probToPoissonRate(rupProb, duration);
 				src = new ProxyRupsFaultRuptureSource(origSects, proxyRupSects,
-						meanMag, annualRate, rake, duration, isPoisson, faultGridSpacing, aseisReducesArea);
+						meanMag, rate, rake, duration, isPoisson, faultGridSpacing, aseisReducesArea);
 			} else {
-				double prob;
-				if (isPoisson)
-					prob = TimeDepUtils.rateToPoissonProb(annualRate, duration);
-				else
-					prob = TimeDepUtils.rateToNonPoissonProb(annualRate, duration);
 				src = new FaultRuptureSource(meanMag, 
 						rupSet.getSurfaceForRupture(fltSystRupIndex, faultGridSpacing, aseisReducesArea), 
-						rake, prob, isPoisson);
+						rake, rupProb, isPoisson);
 			}
 		} else {
 			// we have multiple magnitudes
-			DiscretizedFunc rupMFDcorrected = rupMFD;
+			DiscretizedFunc rupMFDcorrected = rupMFD; // this & the following is kept in case needed by proxyRups
+			// temp solution:
+			double equivRate = TimeDepUtils.probToPoissonRate(rupProb, duration);
+			double rateGain = equivRate/rupMFD.calcSumOfY_Vals();
 			if (rateGain != 1d) {
 				rupMFDcorrected = rupMFD.deepClone();
 				rupMFDcorrected.scale(rateGain);
 			}
+			// confirm gain is near 1.0 if Poisson
+			if(isPoisson) {
+				if(rateGain<0.99999 || rateGain>1.00001)
+					throw new RuntimeException("gain should be 1.0 for Poisson model; gain="+rateGain);
+			}
 			
 			if (proxyRups) {
+				if(!isPoisson)
+					throw new RuntimeException("Not yet supported; need to decide how to handle time dependence");
 				List<? extends FaultSection> origSects = rupSet.getFaultSectionDataForRupture(fltSystRupIndex);
 				List<List<FaultSection>> proxyRupSects = proxySectsModule.getRupProxySects(fltSystRupIndex);
 				src = new ProxyRupsFaultRuptureSource(origSects, proxyRupSects,
 						rupMFDcorrected, rake, duration, isPoisson, faultGridSpacing, aseisReducesArea);
 			} else {
-				src = new FaultRuptureSource(rupMFDcorrected, 
-						rupSet.getSurfaceForRupture(fltSystRupIndex, faultGridSpacing, aseisReducesArea),
-						rake, duration, isPoisson);
+				RuptureSurface  ruptureSurface = rupSet.getSurfaceForRupture(fltSystRupIndex, faultGridSpacing, aseisReducesArea);
+				if(isPoisson)
+					src = new FaultRuptureSource(rupMFD, ruptureSurface, rake, duration, isPoisson);					
+				else
+					src = new FaultRuptureSource(rupProb, rupMFD, ruptureSurface,rake); // treat mfd prob pdf
 			}
 		}
 		

@@ -53,7 +53,6 @@ public class FaultSystemSolutionERF_ETAS extends FaultSystemSolutionERF {
 	}
 
 
-	@Override
 	protected boolean isRateGainValid(double rateGain, int fltSystRupIndex, double duration) {
 		// TODO: couldn't figure out a sanity check the actually worked to validate 0 rate gains, revisit zeros
 		// when building new ETAS implementation
