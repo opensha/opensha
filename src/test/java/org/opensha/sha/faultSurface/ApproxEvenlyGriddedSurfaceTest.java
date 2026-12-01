@@ -2,6 +2,8 @@ package org.opensha.sha.faultSurface;
 
 import static org.junit.Assert.*;
 
+import java.util.List;
+
 import org.junit.Test;
 import org.opensha.commons.geo.Location;
 import org.opensha.commons.geo.LocationUtils;
@@ -17,6 +19,13 @@ public class ApproxEvenlyGriddedSurfaceTest {
 	private static Location location(double east, double north, double depth) {
 		Location horizontal = LocationUtils.location(ORIGIN, Math.atan2(east, north), Math.hypot(east, north));
 		return new Location(horizontal.getLatitude(), horizontal.getLongitude(), depth);
+	}
+
+	private static FaultTrace trace(double east, double depth, double... north) {
+		FaultTrace trace = new FaultTrace(null);
+		for (double station : north)
+			trace.add(location(east, station, depth));
+		return trace;
 	}
 
 	private static ApproxEvenlyGriddedSurface sample(int rows, int cols, Shape shape) {
@@ -128,6 +137,81 @@ public class ApproxEvenlyGriddedSurfaceTest {
 		}
 		assertEquals(40d, surface.getAveDip(), ANGLE_TOL); // (2*30 + 1*60)/3
 		directionEquals(90d, surface.getAveDipDirection(), ANGLE_TOL);
+	}
+
+	@Test
+	public void threeTracesUseCommonFractionalStations() {
+		FaultTrace upper = trace(0, 1, 0, 6);
+		FaultTrace middle = trace(0, 3, 7, 5, -1);
+		FaultTrace lower = trace(3, 3, -2, 8);
+		var surface = new ApproxEvenlyGriddedSurface(List.of(upper, middle, lower), 4d);
+		assertEquals(3, surface.getNumRows());
+		assertEquals(3, surface.getNumCols());
+		assertEquals(middle.last(), surface.getLocation(1, 0));
+		assertEquals(middle.first(), surface.getLocation(1, 2));
+		assertEquals(location(0, 7, 3), middle.first());
+		assertEquals(3d, LocationUtils.horzDistance(upper.first(), surface.getLocation(0, 1)), 1e-8);
+		assertEquals(4d, LocationUtils.horzDistance(middle.last(), surface.getLocation(1, 1)), 1e-8);
+		assertEquals(0.5 * lower.getTraceLength(),
+				LocationUtils.horzDistance(lower.first(), surface.getLocation(2, 1)), 1e-8);
+		assertEquals(90d * 14d / 41d, surface.getAveDip(), ANGLE_TOL);
+		assertEquals(41d, surface.getArea(), 1e-4);
+	}
+
+	@Test
+	public void fourTracesRetainBendsAndTrimAcrossBands() {
+		FaultTrace upper = trace(0, 1, 0, 6);
+		FaultTrace upperMiddle = trace(0, 3, 0, 6);
+		FaultTrace lowerMiddle = trace(3, 3, 0, 6);
+		FaultTrace lower = trace(7, 6, 0, 6);
+		List<FaultTrace> traces = List.of(upper, upperMiddle, lowerMiddle, lower);
+		var coarse = new ApproxEvenlyGriddedSurface(traces, 20d);
+		assertEquals(4, coarse.getNumRows());
+		assertEquals(2, coarse.getNumCols());
+		for (int i = 0; i < traces.size(); i++) {
+			assertEquals(traces.get(i).first(), coarse.getLocation(i, 0));
+			assertEquals(traces.get(i).last(), coarse.getLocation(i, 1));
+		}
+		assertEquals(10d, coarse.getAveWidth(), 1e-5);
+		assertEquals(60d, coarse.getArea(), 1e-4);
+
+		var full = new ApproxEvenlyGriddedSurface(traces, 2d);
+		for (double fraction : new double[] {0.35, 0.65, 0.999}) {
+			var trimmed = new ApproxEvenlyGriddedSurface(traces, 2d, true, fraction);
+			assertEquals(full.getArea() * (1d - fraction), trimmed.getArea(), 1e-7);
+			assertTrue(trimmed.getAveWidth() < full.getAveWidth());
+			int offset = full.getNumRows() - trimmed.getNumRows();
+			for (int r = 1; r < trimmed.getNumRows(); r++)
+				for (int c = 0; c < trimmed.getNumCols(); c++)
+					assertEquals(full.getLocation(offset + r, c), trimmed.getLocation(r, c));
+			if (fraction == 0.35)
+				assertEquals(3d, trimmed.getLocation(0, 0).getDepth(), 1e-12);
+			else
+				assertTrue(trimmed.getLocation(0, 0).getDepth() > 3d);
+		}
+	}
+
+	@Test
+	public void pairedTraceTrimmingUsesAreaOnATaperedFault() {
+		FaultTrace upper = trace(0, 1, 0, 4);
+		FaultTrace lower = trace(0, 9, 0, 12);
+		var full = new ApproxEvenlyGriddedSurface(upper, lower, 20d);
+		var trimmed = new ApproxEvenlyGriddedSurface(upper, lower, 20d, true, 0.5);
+		assertEquals(64d, full.getArea(), 1e-7);
+		assertEquals(32d, trimmed.getArea(), 1e-7);
+		assertEquals(1d + 4d * (Math.sqrt(5d) - 1d), trimmed.getLocation(0, 0).depth, 1e-7);
+		var fromList = new ApproxEvenlyGriddedSurface(List.of(upper, lower), 20d, true, 0.5);
+		assertEquals(trimmed.getLocation(0, 0), fromList.getLocation(0, 0));
+	}
+
+	@Test
+	public void rejectsInvertedIntermediateTraceAtCoarseSpacing() {
+		FaultTrace upper = trace(0, 2, 0, 8);
+		FaultTrace middle = trace(1, 3, 0, 8);
+		middle.add(1, location(1, 4, 1));
+		FaultTrace lower = trace(2, 4, 0, 8);
+		assertThrows(IllegalStateException.class,
+				() -> new ApproxEvenlyGriddedSurface(List.of(upper, middle, lower), 20d));
 	}
 
 	@Test public void unequalAlongStrikeCellsUsePhysicalArea() {

@@ -5,6 +5,7 @@ package org.opensha.sha.faultSurface;
 
 import java.io.FileWriter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 
@@ -29,16 +30,12 @@ import com.google.common.base.Preconditions;
  */
 public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWithSubsets {
 
-	// for debugging
-	private final static boolean D = false;
-
 	/**
 	 * 
 	 */
 	private static final long serialVersionUID = 1L;
 	
 	private FaultTrace upperFaultTrace = null;
-	private FaultTrace lowerFaultTrace = null;
 	
 	// lazily initialized on the first orientation request
 	private double avgDip = Double.NaN;
@@ -48,6 +45,8 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 	private double aveUpperDepth = Double.NaN;
 	// lazily initialized on first call to getAvgRupBottomDepth()
 	private double aveLowerDepth = Double.NaN;
+	private transient Double aveWidth;
+	private transient Double area;
 	// Ten micrometers in km: tolerate interpolation roundoff, not inverted boundaries.
 	static final double TRACE_DEPTH_TOLERANCE = 1e-8;
 
@@ -68,152 +67,205 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 	}
 
 
-	/**
-	 * This constructor takes an upper and lower fault trace, re-samples these according the the given aveGridSpacing
-	 * to represent the first and last rows of the surface, and then fills in the intermediate rows by evenly sampling
-	 * a straight line between the top and bottom point of each column.  The number of columns is the average length
-	 * the top and bottom trace divided by the aveGridSpacing (plus 1), and the number of rows is the average distance
-	 * between the top and bottom points in each column divided by the aveGridSpacing (plus 1).
-	 * @param upperFaultTrace authoritative along-strike ordering
-	 * @param lowerFaultTrace lower boundary; aligned to the upper trace if needed
-	 * @param aveGridSpacing
-	 */
-	public ApproxEvenlyGriddedSurface(FaultTrace upperFaultTrace,FaultTrace lowerFaultTrace, double aveGridSpacing) {
+	/** Construct a surface from upper and lower traces, with no aseismic reduction. */
+	public ApproxEvenlyGriddedSurface(FaultTrace upperFaultTrace, FaultTrace lowerFaultTrace, double aveGridSpacing) {
 		this(upperFaultTrace, lowerFaultTrace, aveGridSpacing, false, 0d);
 	}
 
+	/** Construct a surface from upper and lower traces, optionally trimming its shallow area. */
+	public ApproxEvenlyGriddedSurface(FaultTrace upperFaultTrace, FaultTrace lowerFaultTrace, double aveGridSpacing,
+			boolean aseisReducesArea, double aseismicSlipFactor) {
+		this(Arrays.asList(upperFaultTrace, lowerFaultTrace), aveGridSpacing, aseisReducesArea, aseismicSlipFactor);
+	}
+
+	/** Construct a surface from two or more traces in order from shallowest to deepest. */
+	public ApproxEvenlyGriddedSurface(List<? extends FaultTrace> traces, double aveGridSpacing) {
+		this(traces, aveGridSpacing, false, 0d);
+	}
 
 	/**
-	 * This constructor takes an upper and lower fault trace, re-samples these according the the given aveGridSpacing
-	 * to represent the first and last rows of the surface, and then fills in the intermediate rows by evenly sampling
-	 * a straight line between the top and bottom point of each column.  The number of columns is the average length
-	 * the top and bottom trace divided by the aveGridSpacing (plus 1), and the number of rows is the average distance
-	 * between the top and bottom points in each column divided by the aveGridSpacing (plus 1).
-	 * <p>
-	 * If aseisReducesArea is true and aseismicSlipFactor>0, the upper depth will be reduced so that the final area
-	 * is approximately aseismicSlipFactor fraction of the original area.
-	 * @param upperFaultTrace authoritative along-strike ordering
-	 * @param lowerFaultTrace lower boundary; aligned to the upper trace if needed
-	 * @param aveGridSpacing
-	 * @param aseisReducesArea if true and aseismicSlipFactor>0, reduce the upper depth by aseismicSlipFactor
-	 * @param aseismicSlipFactor if >0 and aseisReducesArea is true, reduce the upper depth by this factor
+	 * Match trace points by fraction of along-strike length, then interpolate down dip between each adjacent pair.
+	 * Every resampled trace gets a row, even when the gap to its neighbor is smaller than the requested spacing.
+	 * The upper trace gives the column direction, including for locally left-dipping subsections.
+	 *
+	 * Each pair of adjacent traces has one row count based on its average down-dip width across all columns.
+	 * If the traces converge or diverge along strike, down-dip spacing and cell areas can vary substantially
+	 * within the same band. Aseismic trimming cuts at the same row fraction across all columns, so it cannot
+	 * cross an intermediate trace partway along strike.
+	 *
+	 * @param traces two or more traces in order from shallowest to deepest
+	 * @param aveGridSpacing target spacing in km
+	 * @param aseisReducesArea whether to trim a fraction of the area from the shallow edge
+	 * @param aseismicSlipFactor fraction of the gridded surface area to remove, in [0, 1) when trimming
 	 */
-	public ApproxEvenlyGriddedSurface(FaultTrace upperFaultTrace,FaultTrace lowerFaultTrace, double aveGridSpacing,
+	public ApproxEvenlyGriddedSurface(List<? extends FaultTrace> traces, double aveGridSpacing,
 			boolean aseisReducesArea, double aseismicSlipFactor) {
 		Preconditions.checkArgument(Double.isFinite(aveGridSpacing) && aveGridSpacing > 0d,
 				"Grid spacing must be positive and finite");
+		Preconditions.checkArgument(traces != null && traces.size() >= 2, "At least two traces are required");
+		if (aseisReducesArea)
+			Preconditions.checkState(aseismicSlipFactor >= 0d && aseismicSlipFactor < 1d,
+					"Bad aseismicSlipFactor=%s", aseismicSlipFactor);
 		gridSpacingAlong = aveGridSpacing;
 		gridSpacingDown = aveGridSpacing;
 		sameGridSpacing = true;
-		validateTrace(upperFaultTrace, "Upper");
-		validateTrace(lowerFaultTrace, "Lower");
-		// Own the traces; only the lower trace may be aligned to the upper.
-		FaultTrace tmpUpperFaultTrace = new FaultTrace(upperFaultTrace.getName());
-		tmpUpperFaultTrace.addAll(upperFaultTrace);
-		upperFaultTrace = tmpUpperFaultTrace;
-		FaultTrace tmpLowerFaultTrace = new FaultTrace(lowerFaultTrace.getName());
-		tmpLowerFaultTrace.addAll(alignLowerTrace(upperFaultTrace, lowerFaultTrace));
-		lowerFaultTrace = tmpLowerFaultTrace;
-		this.upperFaultTrace = upperFaultTrace;
-		this.lowerFaultTrace = lowerFaultTrace;
-		resampleAndValidateTraces(upperFaultTrace, lowerFaultTrace);
-		
-		double traceDistFactor;
-		if (aseisReducesArea) {
-			Preconditions.checkState(aseismicSlipFactor >= 0d && aseismicSlipFactor < 1,
-					"Bad aseismicSlipFactor=%s", aseismicSlipFactor);
-			if (aseismicSlipFactor == 0d) {
-				traceDistFactor = 1d;
-				aseisReducesArea = false;
-			} else {
-				traceDistFactor = 1d - aseismicSlipFactor;
+
+		List<FaultTrace> aligned = new ArrayList<>(traces.size());
+		FaultTrace reference = null;
+		double totalLength = 0d;
+		for (int i = 0; i < traces.size(); i++) {
+			FaultTrace trace = traces.get(i);
+			validateTrace(trace, "Trace " + (i + 1));
+			double length = trace.getTraceLength();
+			totalLength += length;
+			if (reference == null && length > 0d)
+				reference = trace;
+			// A collapsed upper trace has no direction. In that case use the first noncollapsed trace.
+			aligned.add(reference == null || length == 0d ? trace : alignLowerTrace(reference, trace));
+		}
+		upperFaultTrace = new FaultTrace(aligned.get(0).getName());
+		upperFaultTrace.addAll(aligned.get(0));
+		resampleAndValidateTraces(aligned);
+
+		int intervals = Math.max(1, (int)Math.round(totalLength / traces.size() / aveGridSpacing));
+		int cols = intervals + 1;
+		List<Location[]> rows = new ArrayList<>();
+		Location[] upper = FaultUtils.resampleTrace(aligned.get(0), intervals).toArray(new Location[cols]);
+		rows.add(upper);
+		for (int i = 1; i < aligned.size(); i++) {
+			FaultTrace resampled = FaultUtils.resampleTrace(aligned.get(i), intervals);
+			Location[] lower = resampled.toArray(new Location[cols]);
+			LocationVector[] directions = new LocationVector[cols];
+			double width = 0d;
+			for (int c = 0; c < cols; c++) {
+				validateTraceDepth(upper[c], lower[c], i, c);
+				if (lower[c].depth < upper[c].depth)
+					lower[c] = new Location(lower[c].lat, lower[c].lon, upper[c].depth);
+				directions[c] = LocationUtils.vector(upper[c], lower[c]);
+				width += Math.hypot(directions[c].getHorzDistance(), directions[c].getVertDistance());
 			}
-		} else {
-			aseismicSlipFactor = 0d;
-			traceDistFactor = 1d;
+			int bandIntervals = Math.max(1, (int)Math.round(width / cols / aveGridSpacing));
+			for (int r = 1; r < bandIntervals; r++) {
+				Location[] row = new Location[cols];
+				for (int c = 0; c < cols; c++)
+					row[c] = interpolate(upper[c], directions[c], (double)r / bandIntervals);
+				rows.add(row);
+			}
+			rows.add(lower);
+			upper = lower;
 		}
 
-		// Column order follows the supplied upper trace, including locally left-dipping
-		// children. Independently reversing a child would break its parent's indexing.
-
-		// Retain both boundaries even if either dimension is smaller than the
-		// requested spacing; orientation requires at least one actual grid cell.
-		// now compute num subsection of trace
-		double aveTraceLength = (upperFaultTrace.getTraceLength()+lowerFaultTrace.getTraceLength())/2;
-		int num = Math.max(1, (int) Math.round(aveTraceLength/aveGridSpacing));
-		
-		if(D) System.out.println("gridSpacing="+gridSpacingAlong+", aveTraceLength="+aveTraceLength+", numCol="+num);
-
-		// get resampled traces (note that number of locs in trace will be num+1)
-		FaultTrace resampUpperTrace = FaultUtils.resampleTrace(upperFaultTrace, num);
-		FaultTrace resampLowerTrace = FaultUtils.resampleTrace(lowerFaultTrace, num);
-		Preconditions.checkState(resampUpperTrace.size() == num+1, "Resampled upper has %s but expected %s", resampUpperTrace.size(), num+1);
-		Preconditions.checkState(resampLowerTrace.size() == num+1, "Resampled lower has %s but expected %s", resampLowerTrace.size(), num+1);
-		validateTraceDepths(resampUpperTrace, resampLowerTrace);
-
-		if(D) System.out.println("resample trace lengths: "+resampUpperTrace.size()+" & "+resampLowerTrace.size());
-		// compute ave num columns
-		double aveDist=0;
-		for(int i=0; i<resampUpperTrace.size(); i++) {
-			Location topLoc = resampUpperTrace.get(i);
-			Location botLoc = resampLowerTrace.get(i);
-			aveDist += LocationUtils.linearDistanceFast(topLoc, botLoc);
-		}
-		aveDist /= resampUpperTrace.size();
-		// reduce for aseismicity if applicable
-		aveDist *= traceDistFactor;
-		int nRows = Math.max(2, (int) Math.round(aveDist/aveGridSpacing)+1);
-		
-		if(D) System.out.println("aveDist="+aveDist+", nRows="+nRows);
-
-		this.setNumRowsAndNumCols(nRows, num+1);		// note the plus 1!
-
-		// now set the surface locations
-		for(int c=0; c<resampUpperTrace.size(); c++) {
-			Location topLoc = resampUpperTrace.get(c);
-			Location botLoc = resampLowerTrace.get(c);
-			if (botLoc.getDepth() < topLoc.getDepth())
-				botLoc = new Location(botLoc.getLatitude(), botLoc.getLongitude(), topLoc.getDepth());
-			LocationVector dir = LocationUtils.vector(topLoc, botLoc);
-			if (aseisReducesArea) {
-				// move the top location toward the bottom loc aseismicSlipFactor fraction
-				double horzDist = dir.getHorzDistance();
-				Preconditions.checkState(horzDist >= 0d);
-				double vertDist = dir.getVertDistance();
-				Preconditions.checkState(vertDist >= 0d);
-				topLoc = LocationUtils.location(topLoc, dir.getAzimuthRad(), horzDist*aseismicSlipFactor);
-				topLoc = new Location(topLoc.getLatitude(), topLoc.getLongitude(), topLoc.getDepth()+vertDist*aseismicSlipFactor);
-				dir = LocationUtils.vector(topLoc, botLoc);
-			}
-			double horzIncr = dir.getHorzDistance()/(nRows-1);
-			double vertIncr = dir.getVertDistance()/(nRows-1);  // minus sign because vertDist is pos up and depth is pos down
-			dir.setHorzDistance(horzIncr);
-			dir.setVertDistance(vertIncr);
-			this.setLocation(0, c, topLoc);
-			Location prevLoc = topLoc;
-			for(int r=1;r<nRows;r++) {
-				Location nextLoc = LocationUtils.location(prevLoc, dir);
-				this.setLocation(r,c, nextLoc);
-				prevLoc = nextLoc;
-			}
-//			double accuracyCheck = LocationUtils.linearDistanceFast(botLoc, this.getLocation(nRows-1,c));
-//			System.out.println("Distance between actual and computed bottom point = "+(float)accuracyCheck);
-			
-			// Shared subsection boundaries should retain the supplied locations exactly.
-			this.setLocation(nRows-1, c, botLoc);
-		}
-		
-		Location loc1 = resampLowerTrace.get(resampLowerTrace.size()-1);
-		Location loc2 = this.getLocation(numRows-1, numCols-1);
-		if(D) System.out.println("DeltaLat = "+ (float)((loc1.getLatitude()-loc2.getLatitude())*111));
-		if(D) System.out.println("DeltaLon = "+ (float)((loc1.getLongitude()-loc2.getLongitude())*111));
-		if(D) System.out.println("DeltaDepth = "+ (float)(loc1.getDepth()-loc2.getDepth()));
-
-//		if(D) System.out.println(resampLowerTrace.get(resampLowerTrace.size()-1).toString());
-//		if(D) System.out.println(resampUpperTrace.get(resampLowerTrace.size()-1).toString());
-
+		int firstRow = aseisReducesArea && aseismicSlipFactor > 0d ? trimShallowArea(rows, aseismicSlipFactor) : 0;
+		setNumRowsAndNumCols(rows.size() - firstRow, cols);
+		for (int r = firstRow; r < rows.size(); r++)
+			for (int c = 0; c < cols; c++)
+				super.set(r - firstRow, c, rows.get(r)[c]);
 	}
-	
+
+	private static Location interpolate(Location start, LocationVector direction, double fraction) {
+		double horizontal = direction.getHorzDistance() * fraction;
+		Location point = horizontal == 0d ? start : LocationUtils.location(start, direction.getAzimuthRad(), horizontal);
+		double depth = start.depth + direction.getVertDistance() * fraction;
+		return new Location(point.lat, point.lon, depth);
+	}
+
+	/** Find the row interval containing the cut, then keep the requested area below it. */
+	private static int trimShallowArea(List<Location[]> rows, double fractionRemoved) {
+		double[] stripAreas = new double[rows.size() - 1];
+		double totalArea = 0d;
+		for (int r = 0; r < stripAreas.length; r++) {
+			stripAreas[r] = stripArea(rows.get(r), rows.get(r + 1));
+			totalArea += stripAreas[r];
+		}
+		Preconditions.checkState(totalArea > 0d && Double.isFinite(totalArea),
+				"Cannot trim a surface without finite, positive area");
+
+		double targetArea = (1d - fractionRemoved) * totalArea;
+		double areaBelow = 0d;
+		for (int r = stripAreas.length - 1; r >= 0; r--) {
+			double strip = stripAreas[r];
+			if (strip == 0d)
+				continue;
+			if (areaBelow + strip >= targetArea) {
+				double remaining = targetArea - areaBelow;
+				if (remaining >= strip)
+					return r;
+				// Interpolate from the deeper row toward the shallower one. One fraction across all columns
+				// gives a continuous new upper edge. The deeper rows stay exactly where they were.
+				Location[] shallow = rows.get(r);
+				Location[] deep = rows.get(r + 1);
+				LocationVector[] directions = new LocationVector[deep.length];
+				for (int c = 0; c < deep.length; c++)
+					directions[c] = LocationUtils.vector(deep[c], shallow[c]);
+				Location[] cut = new Location[deep.length];
+				double low = 0d;
+				double high = 1d;
+				for (int iteration = 0; iteration < 48; iteration++) {
+					double fraction = 0.5 * (low + high);
+					for (int c = 0; c < deep.length; c++)
+						cut[c] = interpolate(deep[c], directions[c], fraction);
+					double cutArea = stripArea(cut, deep);
+					if (Math.abs(cutArea - remaining) <= 1e-10 * remaining)
+						break;
+					if (cutArea < remaining)
+						low = fraction;
+					else
+						high = fraction;
+				}
+				rows.set(r, cut);
+				return r;
+			}
+			areaBelow += strip;
+		}
+		// The requested cut is too small to distinguish from the original edge in floating point.
+		return 0;
+	}
+
+	private static double stripArea(Location[] upper, Location[] lower) {
+		double area = 0d;
+		for (int c = 0; c < upper.length - 1; c++)
+			area += cellArea(upper[c], upper[c + 1], lower[c + 1], lower[c]);
+		return area;
+	}
+
+	/** Area in km² using the diagonal from upper left to lower right. */
+	private static double cellArea(Location upperLeft, Location upperRight, Location lowerRight, Location lowerLeft) {
+		Vector3D along = localVector(upperLeft, upperRight);
+		Vector3D diagonal = localVector(upperLeft, lowerRight);
+		Vector3D down = localVector(upperLeft, lowerLeft);
+		return 0.5 * (along.crossProduct(diagonal).getNorm() + diagonal.crossProduct(down).getNorm());
+	}
+
+	/** Sum the areas of all grid cells in km², using two triangles per cell. */
+	@Override
+	public synchronized double getArea() {
+		if (area == null) {
+			double total = 0d;
+			for (int r = 0; r < numRows - 1; r++)
+				for (int c = 0; c < numCols - 1; c++)
+					total += cellArea(get(r, c), get(r, c + 1), get(r + 1, c + 1), get(r + 1, c));
+			area = total;
+		}
+		return area;
+	}
+
+	/** Mean three-dimensional path length down the columns, in km. */
+	@Override
+	public synchronized double getAveWidth() {
+		if (aveWidth == null) {
+			double total = 0d;
+			for (int c = 0; c < numCols; c++) {
+				for (int r = 0; r < numRows - 1; r++) {
+					Location a = get(r, c);
+					Location b = get(r + 1, c);
+					total += Math.hypot(LocationUtils.horzDistance(a, b), b.depth - a.depth);
+				}
+			}
+			aveWidth = numCols == 0 ? 0d : total / numCols;
+		}
+		return aveWidth;
+	}
+
 	/**
 	 * This explores an accuracy issue (final depth is right be lats and lons are more off)
 	 */
@@ -285,6 +337,8 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 		avgStrike = Double.NaN;
 		aveUpperDepth = Double.NaN;
 		aveLowerDepth = Double.NaN;
+		aveWidth = null;
+		area = null;
 		clearCache();
 	}
 
@@ -312,19 +366,31 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 	static FaultTrace[] resampleAndValidateTraces(FaultTrace upper, FaultTrace lower) {
 		validateTrace(upper, "Upper");
 		validateTrace(lower, "Lower");
-		int num = Math.max(Math.max(10, Math.max(upper.size(), lower.size())-1),
-				(int)Math.ceil(Math.max(upper.getTraceLength(), lower.getTraceLength())));
-		FaultTrace top = FaultUtils.resampleTrace(upper, num);
-		FaultTrace bottom = FaultUtils.resampleTrace(lower, num);
-		validateTraceDepths(top, bottom);
-		return new FaultTrace[] {top, bottom};
+		List<FaultTrace> resampled = resampleAndValidateTraces(List.of(upper, lower));
+		return resampled.toArray(new FaultTrace[2]);
 	}
 
-	private static void validateTraceDepths(FaultTrace upper, FaultTrace lower) {
-		for (int i=0; i<upper.size(); i++)
-			Preconditions.checkState(lower.get(i).getDepth()+TRACE_DEPTH_TOLERANCE >= upper.get(i).getDepth(),
-					"Lower trace is above upper trace at station %s: %s < %s km", i,
-					lower.get(i).getDepth(), upper.get(i).getDepth());
+	private static List<FaultTrace> resampleAndValidateTraces(List<FaultTrace> aligned) {
+		int intervals = 10;
+		for (FaultTrace trace : aligned)
+			intervals = Math.max(intervals, Math.max(trace.size() - 1, (int)Math.ceil(trace.getTraceLength())));
+		List<FaultTrace> resampled = new ArrayList<>(aligned.size());
+		for (int i = 0; i < aligned.size(); i++) {
+			FaultTrace trace = FaultUtils.resampleTrace(aligned.get(i), intervals);
+			if (i > 0) {
+				FaultTrace previous = resampled.get(i - 1);
+				for (int c = 0; c <= intervals; c++)
+					validateTraceDepth(previous.get(c), trace.get(c), i, c);
+			}
+			resampled.add(trace);
+		}
+		return resampled;
+	}
+
+	private static void validateTraceDepth(Location upper, Location lower, int upperTraceNumber, int station) {
+		Preconditions.checkState(lower.depth + TRACE_DEPTH_TOLERANCE >= upper.depth,
+				"Trace %s is above trace %s at station %s: %s < %s km",
+				upperTraceNumber + 1, upperTraceNumber, station, lower.depth, upper.depth);
 	}
 
 	public void writeXYZ_toFile(String fileName) {
