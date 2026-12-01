@@ -120,6 +120,7 @@ public class GeographicMapMaker {
 	protected boolean hasSectsDD = false;
 	protected boolean fillVertialSurfaces = false;
 	protected boolean plotTracesForFilledSurfaces = true;
+	protected boolean colorTracesForFilledSurfaces = false;
 	protected boolean plotOutlinesForFilledSurfaces = true;
 	protected boolean plotAllSectPolys = false;
 	protected boolean plotProxySectPolys = true;
@@ -556,6 +557,16 @@ public class GeographicMapMaker {
 
 	public void setPlotTracesForFilledSurfaces(boolean plotTracesForFilledSurfaces) {
 		this.plotTracesForFilledSurfaces = plotTracesForFilledSurfaces;
+	}
+
+	/**
+	 * Uses the section color for traces drawn over filled surfaces. Disabled by default.
+	 * Scalar-colored traces retain the line and symbol styling set by {@link #setSectTraceChar}.
+	 *
+	 * @param colorTracesForFilledSurfaces whether to use the section color for filled surface traces
+	 */
+	public void setColorTracesForFilledSurfaces(boolean colorTracesForFilledSurfaces) {
+		this.colorTracesForFilledSurfaces = colorTracesForFilledSurfaces;
 	}
 
 	public void setPlotOutlinesForFilledSurfaces(boolean plotOutlinesForFilledSurfaces) {
@@ -1058,6 +1069,8 @@ public class GeographicMapMaker {
 			props.set(FeatureProperties.STROKE_WIDTH_PROP, pChar.getLineWidth());
 			props.set(FeatureProperties.STROKE_COLOR_PROP, pChar.getColor());
 		}
+		if (pChar.getLineType() == PlotLineType.POLYGON_SOLID)
+			props.set(FeatureProperties.FILL_COLOR_PROP, pChar.getColor());
 		props.set(FeatureProperties.FILL_OPACITY_PROP, opacity);
 		return new Feature(sect.getSectionName(), poly, props);
 	}
@@ -1290,10 +1303,9 @@ public class GeographicMapMaker {
 					// plot the trace anyway if it's NaN
 					doTraces = isNaN;
 				if (sectsAreColored && plotTracesForFilledSurfaces && isFillSurface(sect)) {
-					// plot the trace if we're filling the surface
-					// if we're not doing custom sorting, do it here as the fills will be put on bottom
-					// if we're doing custom sorting, we'll add them in on top later instead
-					doTraces = !isNaN && sectSortables == null && sectColorComparables == null && sectCharsComparables == null;
+					// Colored traces and custom-sorted traces are handled in the section coloring pass below.
+					doTraces = !colorTracesForFilledSurfaces && !isNaN && sectSortables == null
+							&& sectColorComparables == null && sectCharsComparables == null;
 				}
 				
 				if (sectOutlineChar != null && (fillVertialSurfaces || sect.getAveDip() != 90d)) {
@@ -1437,15 +1449,22 @@ public class GeographicMapMaker {
 								funcs.add(outline);
 								chars.add(sectOutlineChar);
 							}
-							if (plotTracesForFilledSurfaces && sectTraceChar != null && !Double.isNaN(scalar)) {
-								// plot the trace again on top
-								funcs.add(traces.get(s));
-								chars.add(sectTraceChar);
+						}
+						if (plotTracesForFilledSurfaces && sectTraceChar != null && !Double.isNaN(scalar)
+								&& (colorTracesForFilledSurfaces || sectSortables != null)) {
+							PlotCurveCharacterstics traceChar = sectTraceChar;
+							if (colorTracesForFilledSurfaces) {
+								traceChar = (PlotCurveCharacterstics) sectTraceChar.clone();
+								traceChar.setColor(color);
+								if (writeGeoJSON)
+									features.add(traceFeature(sect, traceChar));
 							}
+							funcs.add(traces.get(s));
+							chars.add(traceChar);
 						}
 						
 						if (writeGeoJSON) {
-							double opacity = (double)color.getAlpha()/255d;
+							double opacity = color.getAlpha() / 255d;
 							Feature feature = surfFeature(sect, fillChar, opacity);
 							outlineFeatures.put(sect.getSectionId(), feature);
 							features.add(0, feature);
@@ -1541,12 +1560,14 @@ public class GeographicMapMaker {
 								funcs.add(outline);
 								chars.add(sectOutlineChar);
 							}
-							if (plotTracesForFilledSurfaces && sectTraceChar != null) {
+							if (plotTracesForFilledSurfaces && sectTraceChar != null && !colorTracesForFilledSurfaces) {
 								// plot the trace again on top
 								funcs.add(traces.get(s));
 								chars.add(sectTraceChar);
 							}
 						}
+						if (writeGeoJSON)
+							features.add(0, surfFeature(sect, fillChar, color.getAlpha() / 255d));
 					}
 
 					XY_DataSet trace = new DefaultXY_DataSet();
