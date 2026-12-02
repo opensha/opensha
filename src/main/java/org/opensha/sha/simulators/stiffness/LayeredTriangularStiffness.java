@@ -8,7 +8,9 @@ import org.opensha.sha.simulators.stiffness.patches.TriangularPatch;
 /** Centroid receiver stiffness with RSQSim's distance-based source quadrature for triangles. */
 final class LayeredTriangularStiffness {
 	private static final double FULL_DISTANCE = 20d;
+	private static final double FULL_DISTANCE_SQ = FULL_DISTANCE * FULL_DISTANCE;
 	private static final double SIX_POINT_DISTANCE = 100d;
+	private static final double SIX_POINT_DISTANCE_SQ = SIX_POINT_DISTANCE * SIX_POINT_DISTANCE;
 
 	// Dunavant quadrature from RSQSim getDunavantPtsWeights.c. Each row gives the
 	// three barycentric coordinates followed by the fraction of the source area.
@@ -55,8 +57,8 @@ final class LayeredTriangularStiffness {
 		double y = receiver.center[1] - source.center[1];
 		double z = receiver.center[2] - source.center[2];
 		double distanceSquared = x * x + y * y + z * z;
-		if (distanceSquared > FULL_DISTANCE * FULL_DISTANCE * source.area) {
-			double[][] rule = distanceSquared > SIX_POINT_DISTANCE * SIX_POINT_DISTANCE * source.area
+		if (distanceSquared > FULL_DISTANCE_SQ * source.area) {
+			double[][] rule = distanceSquared > SIX_POINT_DISTANCE_SQ * source.area
 					? SIX_POINT_RULE : TWELVE_POINT_RULE;
 			double[] stiffness = quadrature(source, receiver, rule);
 			if (stiffness != null)
