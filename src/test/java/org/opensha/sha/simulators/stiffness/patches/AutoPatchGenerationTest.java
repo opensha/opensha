@@ -59,7 +59,7 @@ public class AutoPatchGenerationTest {
 	}
 
 	@Test
-	public void omittedAndNullStrategiesDelegateToFillOverlapOrTriangles() {
+	public void omittedAndNullStrategiesDelegateToFillOverlapOrLayeredTriangles() {
 		var stirling = StirlingSubSectPatchBuilderTest.section(0, 7);
 		var interfaceOnly = SurfaceTestFixtures.section(PathologicalSurfaceFixtures.twisted());
 		for (FaultSection section : List.of(stirling, interfaceOnly, approximateSection())) {
@@ -68,7 +68,7 @@ public class AutoPatchGenerationTest {
 			var nullStrategy = calculator(sections, null, 0);
 			var expected = calculator(sections, section == stirling
 					? PatchGenerationStrategy.STIRLING_FILL_OVERLAP
-					: PatchGenerationStrategy.TRIANGULAR, 0);
+					: PatchGenerationStrategy.TRIANGULAR_LAYERED, 0);
 			assertEquals(PatchGenerationStrategy.AUTO, auto.getPatchGenerationStrategy());
 			assertTrue(auto.isAreaWeighted());
 			assertSamePatches(expected.buildPatches(section), auto.buildPatches(section));

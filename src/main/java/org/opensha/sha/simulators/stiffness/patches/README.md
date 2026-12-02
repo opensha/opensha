@@ -1,13 +1,15 @@
 # Surface-based subsection patches
 
-`SubSectStiffnessCalculator` supports four generation strategies:
+`SubSectStiffnessCalculator` supports these generation strategies.
 
 - `STIRLING_FILL_OVERLAP`: overlapping equal-sized rectangular Okada patches.
 - `STIRLING_CENTERED`: equal-sized rectangles centered in evenly divided intervals.
 - `TRIANGULAR`: split every supplied grid cell into two finite triangles,
   including on Stirling surfaces.
+- `TRIANGULAR_LAYERED`: use the same mesh as `TRIANGULAR` and select the
+  source calculation by distance.
 - `AUTO` (the default, also selected by null): use fill-overlap rectangles for each
-  supplied Stirling surface and triangles for every other `EvenlyGriddedSurface`.
+  supplied Stirling surface and layered triangles for every other `EvenlyGriddedSurface`.
   Rectangular and triangular patches can interact in the same calculation.
 
 Both explicit Stirling strategies require `StirlingGriddedSurface`; other types
@@ -52,9 +54,9 @@ Triangles always tile the supplied cells. Stirling rectangles retain the legacy
 boundary spillover and, for `STIRLING_FILL_OVERLAP`, overlapping placement. Area weights use
 actual patch areas; they do not compensate for rectangle overlap or spillover.
 
-Sources have uniform unit slip. Both kernels evaluate receivers at their
-centroids; there are no finite-receiver averages or far-field approximations.
-The source shape selects the elastic kernel, independently of the receiver shape.
+Sources have uniform unit slip. All kernels evaluate receivers at their
+centroids. Source shape and, in the layered strategy, separation determine
+the elastic kernel independently of receiver shape.
 
 `StiffnessPatch` contains shared Cartesian geometry. `RectangularPatch` adds
 rectangle length/width; `TriangularPatch` adds the triangle kernel basis.
@@ -96,6 +98,27 @@ CFF clipping policy is described below.
 Singular/nonfinite values are rejected by weighted aggregation rather than
 silently counted as negative interactions.
 
+### Layered triangle kernel
+
+Layered triangles, used by `AUTO` and `TRIANGULAR_LAYERED`, follow the RSQSim
+defaults `tgfDist1 = 20` and `tgfDist2 = 100`. The kernel divides 3D centroid
+separation by the square root of the source triangle's area and selects the
+calculation as follows.
+
+| Normalized separation | Source calculation |
+| --- | --- |
+| At most 20 | Full analytical triangle |
+| Greater than 20, at most 100 | 12 Okada shear point sources |
+| Greater than 100 | 6 Okada shear point sources |
+
+The point sources use Dunavant quadrature nodes and area weights on the
+original triangle. The Java point-source gradients follow the RSQSim
+`dc3d0.c` implementation of Okada (1992). Triangle geometry, receiver
+centroids, area weighting, and exact triangle self-stiffness are shared with
+`TRIANGULAR`. A singular or nonfinite quadrature evaluation falls back to
+the analytical triangle. The distance rule uses area as its length scale, so
+the switch can occur relatively close to the ends of a long, skinny triangle.
+
 ### Unequal-area statistics
 
 The raw `StiffnessDistribution.get(type)` matrix always contains physical stress
@@ -118,8 +141,8 @@ refining a mesh while holding the reference area fixed does not.
 `NORM_BY_COUNT`/interaction thresholds use the corresponding weighted interaction
 measure. `COUNT` remains the actual diagnostic number of interactions. The
 weighted interaction measure survives flattening, caching, and later aggregation
-layers. Both explicit Stirling strategies retain its existing unweighted statistics. AUTO and
-TRIANGULAR use this same weighted pipeline for every patch. A Stirling square has
+layers. Both explicit Stirling strategies retain their existing unweighted statistics.
+AUTO and both triangular strategies use this same weighted pipeline for every patch. A Stirling square has
 unit reference-area weight, so an all-Stirling AUTO calculation retains the
 legacy equal-area definitions (up to floating-point summation differences).
 Weighted caches have an `Interaction Weight` CSV column;
@@ -143,7 +166,7 @@ whitespace, so indentation changes alone do not require regeneration.
 
 ### Self-stiffness cap
 
-AUTO and TRIANGULAR support the same positive self-stiffness cap multiplier as
+AUTO and both triangular strategies support the same positive self-stiffness cap multiplier as
 the Stirling strategies; zero leaves CFF uncapped. For source `s` and receiver `r`, either weighted
 mode clips each physical CFF contribution to
 `+/- multiplier * abs(selfCFF[r]) * sourceArea[s] / receiverArea[r]`.
@@ -162,7 +185,7 @@ This does not make clipping invariant under arbitrary remeshing: receiver
 self-stiffness depends on shape and dimensions, and clipping contributions before
 summing can change their cancellation. Genuine edge singularities in the kernel
 are still present; the cap is a CFF clipping policy, not a finite-receiver average.
-Triangle cache version 3 includes this capping convention.
+Both triangular strategies include this capping convention.
 
 ## Configuration and caches
 
@@ -174,11 +197,10 @@ wins over a legacy alignment field, independent of JSON field order. The
 short-lived `STIRLING` strategy name and removed projected `GENERIC` strategy
 are not supported.
 
-Cache filenames include the configured mode and generation version: AUTO v14,
-both explicit Stirling strategies v1, and TRIANGULAR v3. There is no separate
-alignment component. AUTO always writes weighted statistics. Bump AUTO's version
-whenever changes to either builder, kernel, cap, or aggregation affect its
-results; bump the corresponding explicit strategy version as well. Cache keys
+Cache filenames include the configured mode and generation version. The exact
+and layered strategies use separate caches. AUTO always writes weighted statistics.
+Bump the version of each affected strategy when changes to its builder, kernel,
+cap, or aggregation affect its results. Cache keys
 do not fingerprint patch geometry, so lookup does not require patch construction.
 Input changes still require clearing or reversioning caches. Weighted and
 unweighted CSV files cannot be interchanged, and caches from different generation

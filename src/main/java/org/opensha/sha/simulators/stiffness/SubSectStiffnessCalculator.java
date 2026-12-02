@@ -41,10 +41,11 @@ import org.opensha.sha.faultSurface.StirlingGriddedSurface;
 import org.opensha.sha.simulators.stiffness.AggregatedStiffnessCalculator.AggregationMethod;
 import org.opensha.sha.simulators.stiffness.AggregatedStiffnessCalculator.StiffnessAggregation;
 import org.opensha.sha.simulators.stiffness.patches.PatchLocation;
-import org.opensha.sha.simulators.stiffness.patches.TriangularSubSectPatchBuilder;
 import org.opensha.sha.simulators.stiffness.patches.StirlingSubSectPatchBuilder;
 import org.opensha.sha.simulators.stiffness.patches.StirlingSubSectPatchBuilder.Placement;
 import org.opensha.sha.simulators.stiffness.patches.SubSectPatchBuilder;
+import org.opensha.sha.simulators.stiffness.patches.TriangularPatch;
+import org.opensha.sha.simulators.stiffness.patches.TriangularSubSectPatchBuilder;
 import scratch.UCERF3.utils.U3FaultSystemIO;
 
 /**
@@ -80,19 +81,21 @@ public class SubSectStiffnessCalculator {
 
 	private transient AggregatedStiffnessCache[] caches;
 
-	/** Geometry interpretation used to construct source and receiver patches. */
+	/** Selects the patch geometry and stiffness calculation. */
 	public enum PatchGenerationStrategy {
 		/**
-		 * Stirling rectangles or direct triangles, selected separately for each supplied surface.
+		 * Stirling rectangles or layered triangles, selected separately for each supplied surface.
 		 * Bump this version when surface discretization, either builder, or its kernel/aggregation conventions change.
 		 */
-		AUTO(15),
+		AUTO(16),
 		/** Equal-sized overlapping rectangles; rejects any non-Stirling surface. */
 		STIRLING_FILL_OVERLAP(1),
 		/** Equal-sized centered rectangles; rejects any non-Stirling surface. */
 		STIRLING_CENTERED(1),
 		/** Direct finite triangles at the requested surface spacing. */
-		TRIANGULAR(TriangularSubSectPatchBuilder.VERSION);
+		TRIANGULAR(TriangularSubSectPatchBuilder.VERSION),
+		/** The same triangles, evaluated with RSQSim's distance-based point-source quadrature. */
+		TRIANGULAR_LAYERED(1);
 
 		private final int version;
 
@@ -171,7 +174,7 @@ public class SubSectStiffnessCalculator {
 	 * @param lameMu Lame's mu (shear modulus, mu) in MPa
 	 * @param coeffOfFriction coefficient of friction for Coulomb calculations
 	 * @param selfStiffnessCap self-stiffness CFF cap multiplier (bounded positive or negative).
-	 * In AUTO and TRIANGULAR modes the receiver's self-CFF limit is scaled by source area / receiver area.
+	 * In AUTO and both triangular modes the receiver's self-CFF limit is scaled by source area / receiver area.
 	 */
 	public SubSectStiffnessCalculator(List<? extends FaultSection> subSects, double gridSpacing,
 			double lameLambda, double lameMu, double coeffOfFriction, double selfStiffnessCap) {
@@ -259,7 +262,7 @@ public class SubSectStiffnessCalculator {
 		PatchGenerationStrategy resolved = patchGenerationStrategy;
 		if (resolved == PatchGenerationStrategy.AUTO)
 			resolved = surface instanceof StirlingGriddedSurface
-					? PatchGenerationStrategy.STIRLING_FILL_OVERLAP : PatchGenerationStrategy.TRIANGULAR;
+					? PatchGenerationStrategy.STIRLING_FILL_OVERLAP : PatchGenerationStrategy.TRIANGULAR_LAYERED;
 		if (resolved.isStirling() && surfaceSpacing != gridSpacing/10d) {
 			surface = sect.getFaultSurface(gridSpacing/10d, false, isApplyAseisReduction());
 			Preconditions.checkState(surface instanceof StirlingGriddedSurface,
@@ -351,6 +354,9 @@ public class SubSectStiffnessCalculator {
 			Preconditions.checkArgument(receiverSelfStiffness.length == receiverPatches.size(),
 			"Expected %s receiver self-stiffness values, have %s", receiverPatches.size(), receiverSelfStiffness.length);
 		double[][][] values = new double[StiffnessType.values().length][receiverPatches.size()][sourcePatches.size()];
+		boolean useLayeredTriangles = patchGenerationStrategy == PatchGenerationStrategy.AUTO
+				|| patchGenerationStrategy == PatchGenerationStrategy.TRIANGULAR_LAYERED;
+		LayeredTriangularStiffness layered = null;
 
 		for (int r=0; r<receiverPatches.size(); r++) {
 			PatchLocation receiver = receiverPatches.get(r);
@@ -363,8 +369,14 @@ public class SubSectStiffnessCalculator {
 			}
 			for (int s=0; s<sourcePatches.size(); s++) {
 				PatchLocation source = sourcePatches.get(s);
-				double[] stiffness = StiffnessCalc.calcStiffness(
-						lameLambda, lameMu, source.patch, receiver.patch);
+				double[] stiffness;
+				if (useLayeredTriangles && source.patch instanceof TriangularPatch triangle) {
+					if (layered == null)
+						layered = new LayeredTriangularStiffness(lameLambda, lameMu);
+					stiffness = layered.calcStiffness(triangle, receiver.patch);
+				} else {
+					stiffness = StiffnessCalc.calcStiffness(lameLambda, lameMu, source.patch, receiver.patch);
+				}
 				double sigma, tau, cff;
 				if (stiffness == null) {
 					sigma = Double.NaN;

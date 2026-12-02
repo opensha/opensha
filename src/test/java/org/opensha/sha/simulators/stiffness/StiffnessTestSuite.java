@@ -7,6 +7,7 @@ import org.opensha.sha.simulators.stiffness.patches.TriangularSubSectPatchBuilde
 
 @RunWith(Suite.class)
 @Suite.SuiteClasses({ DoubleDoubleTest.class, TriangularPrecisionTest.class, TriangularDislocationCalcTest.class,
+		OkadaPointSourceTest.class,
 		SelfStiffnessCapTest.class, AggregationMethodTest.class, AreaWeightedStiffnessTest.class,
 		TriangularSubSectPatchBuilderTest.class, AutoPatchGenerationTest.class,
 		org.opensha.sha.simulators.stiffness.patches.StirlingSubSectPatchBuilderTest.class,
