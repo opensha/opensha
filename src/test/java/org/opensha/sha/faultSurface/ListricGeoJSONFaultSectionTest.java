@@ -102,6 +102,29 @@ public class ListricGeoJSONFaultSectionTest {
 	}
 
 	@Test
+	public void requiresDepthsForBothTraces() throws IOException {
+		String json = """
+				{
+				  "type": "Feature",
+				  "id": 42,
+				  "properties": {"FaultName": "Two traces", "Rake": 90},
+				  "geometry": {
+				    "type": "MultiLineString",
+				    "coordinates": [
+				      [[-118, 34%s], [-118, 34.1%s]],
+				      [[-117.98, 34, 5], [-117.98, 34.1, 5]]
+				    ]
+				  }
+				}
+				""";
+		Feature complete = Feature.fromJSON(json.formatted(", 0", ", 0"));
+		assertEquals(0d, GeoJSONFaultSection.fromFeature(complete).getOrigAveUpperDepth(), 0d);
+
+		Feature missingDepths = Feature.fromJSON(json.formatted("", ""));
+		assertThrows(IllegalStateException.class, () -> GeoJSONFaultSection.fromFeature(missingDepths));
+	}
+
+	@Test
 	public void rejectsMissingDepthsAndInvertedIntermediateTraces() throws IOException {
 		Feature feature = Feature.fromJSON("""
 				{
