@@ -15,6 +15,7 @@ import org.opensha.commons.geo.json.Feature;
 import org.opensha.commons.geo.json.FeatureCollection;
 import org.opensha.commons.geo.json.FeatureProperties;
 import org.opensha.commons.geo.json.Geometry;
+import org.opensha.commons.util.FaultUtils;
 import org.opensha.sha.faultSurface.utils.GriddedSurfaceUtils;
 
 /** Physical orientation must not silently change parent-relative indexing. */
@@ -58,16 +59,30 @@ public class SurfaceOrderingTest {
 		return GeoJSONFaultSection.fromFeature(Feature.fromJSON(section.toFeature().toJSON()));
 	}
 
-	@Test public void leftDipPreservesUpperOrderingAndAlignsOnlyLower() {
+	@Test
+	public void leftDipPreservesBothTraceDirections() {
 		FaultTrace upper = trace(loc(0, 0, 1), loc(0, 6, 1));
-		FaultTrace lower = trace(loc(-2, 6, 3), loc(-2, 0, 3));
-		Location suppliedLowerStart = lower.first();
+		FaultTrace lower = trace(loc(-2, 0, 3), loc(-2, 6, 3));
 		ApproxEvenlyGriddedSurface surface = new ApproxEvenlyGriddedSurface(upper, lower, 0.5);
 		assertEquals(upper.first(), surface.getUpperEdge().first());
 		assertEquals(upper.last(), surface.getUpperEdge().last());
-		assertEquals(lower.last(), surface.getLocation(surface.getNumRows()-1, 0));
-		assertEquals(suppliedLowerStart, lower.first());
+		assertEquals(lower.first(), surface.getFirstLocOnLowerEdge());
+		assertEquals(lower.last(), surface.getLastLocOnLowerEdge());
 		assertTrue(GriddedSurfaceUtils.isDippingToLeft(surface));
+	}
+
+	@Test
+	public void skewedTracesKeepSuppliedDirections() throws Exception {
+		FaultTrace upper = trace(loc(0, 0, 1), loc(0, 6, 1));
+		// The endpoints correspond across the surface even though the average strikes differ by over 90°.
+		FaultTrace lower = trace(loc(10, 5, 4), loc(2, 4.9, 4));
+		assertTrue(FaultUtils.getAbsAngleDiff(upper.getAveStrike(), lower.getAveStrike()) > 90d);
+		ApproxEvenlyGriddedSurface direct = new ApproxEvenlyGriddedSurface(upper, lower, 1d);
+		assertEquals(lower.first(), direct.getFirstLocOnLowerEdge());
+		assertEquals(lower.last(), direct.getLastLocOnLowerEdge());
+		GeoJSONFaultSection section = roundTrip(section(0, upper, lower, new FeatureProperties()));
+		assertEquals(lower, section.getLowerFaultTrace());
+		assertEquals(lower.first(), section.getFaultSurface(1d).getFirstLocOnLowerEdge());
 	}
 
 	@Test public void rxFollowsStoredParentDirectionRegardlessOfLocalDipSide() {

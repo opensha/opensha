@@ -1,6 +1,3 @@
-/**
- * 
- */
 package org.opensha.sha.faultSurface;
 
 import java.io.FileWriter;
@@ -14,20 +11,56 @@ import org.opensha.commons.geo.Location;
 import org.opensha.commons.geo.LocationList;
 import org.opensha.commons.geo.LocationUtils;
 import org.opensha.commons.geo.LocationVector;
-import org.opensha.commons.util.FaultUtils;
 import org.opensha.sha.faultSurface.utils.GriddedSurfaceUtils;
 
 import com.google.common.base.Preconditions;
 
 /**
- * An approximately evenly gridded surface, where gridSpacing represents an average value.
- * Column order follows the supplied upper trace, including locally left-dipping
- * subsections. Physical strike/dip are calculated independently from cell geometry.
- * Rx follows the stored upper-trace direction, preserving the parent's sign
- * convention even where a subsection's physical dip direction changes sides.
- * 
- * We could add methods here like: getMinGridSpacing(), getMaxGridSpacing(), etc.
- * @author field
+ * A fault surface represented by a rectangular grid of geographic locations. The grid can be populated directly
+ * or built from an upper trace, a lower trace, and optional intermediate traces that define changes in dip.
+ * The requested spacing is a target. Actual spacing can vary along strike and down dip.
+ *
+ * <p><strong>Trace order and gridding.</strong> Supply the traces from shallowest to deepest, each running in
+ * the same along-strike direction with corresponding start and end points. The trace list and the vertex order
+ * of each trace are used as supplied. The first points form the first column, even on a left-dipping surface.
+ * At corresponding positions, each successive trace must be at least as deep as the one above it.
+ *
+ * <p>The mean trace length and target spacing set the number of columns. Each trace is sampled at the same
+ * fractions of its own three-dimensional length, which includes both horizontal distance and changes in depth.
+ * Each column connects the resulting points from upper to lower. The mean three-dimensional column length and
+ * target spacing set a single row count for the surface, with at least one interval between each pair of adjacent
+ * traces. Each column allocates intervals according to the three-dimensional lengths between its trace points
+ * and interpolates evenly within each span. Every sampled trace point is retained in the untrimmed grid.
+ * An intermediate trace can fall on different rows in neighboring columns, so a cell can span a change in dip.
+ * If that shift folds a cell, all columns use the same interval counts between traces, based on their average
+ * separations. For depth-varying traces, the builder can also try one fewer along-strike interval to avoid a fold.
+ *
+ * <p><strong>Aseismic area reduction.</strong> When enabled, the surface is first gridded at full size. The
+ * requested fraction of its area is then cut from the shallow edge. The new top row can be interpolated between
+ * two existing rows to reach the target area, and the deeper rows stay in place. The cut can cross an
+ * intermediate trace where that trace occupies different rows along strike.
+ *
+ * <p><strong>Geometry measurements.</strong>
+ * <ul>
+ * <li>{@link #getArea()} sums the areas of two three-dimensional triangles per cell in a local Cartesian
+ *     frame. The triangles share the diagonal from the upper-left to the lower-right corner.</li>
+ * <li>{@link #getAveWidth()} averages the three-dimensional path lengths down the grid columns.
+ *     {@link #getAveHorizontalWidth()} projects that width using the average dip.
+ *     {@link #getAveLength()} uses the number of along-strike intervals times the nominal spacing.
+ *     The {@link #computeAveGridSpacingAlongStrike()} and {@link #computeAveGridSpacingDownDip()} methods
+ *     measure the actual mean spacing between adjacent grid nodes.</li>
+ * <li>{@link #getAveDip()} averages the local dips at cell centers, weighted by the area estimated from each
+ *     cell's center tangent plane. {@link #getAveStrike()} and {@link #getAveDipDirection()} use the same
+ *     cell orientations. The horizontal components of the area-weighted upward normals give the mean dip direction,
+ *     with strike 90 degrees counterclockwise from it. For vertical cells the grid order determines the side.
+ *     If the horizontal components vanish or cancel, the strike follows the top grid row, or the bottom row
+ *     if the top row has zero horizontal length.</li>
+ * <li>{@link #getAveRupTopDepth()} and {@link #getAveRupBottomDepth()} average the node depths in the first
+ *     and last rows. The signed distance {@link #getDistanceX(Location) Rx} follows the direction of the
+ *     discretized top edge, including where the physical dip points left of that edge.</li>
+ * </ul>
+ *
+ * @author Ned Field (originally), Kevin Milner
  */
 public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWithSubsets {
 
@@ -53,10 +86,11 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 
 
 	/**
-	 * This constructor creates a blank surface enabling the user to populate the surface any way they want
-	 * @param numRows
-	 * @param numCols
-	 * @param aveGridSpacing
+	 * Creates an empty grid. Populate all locations before requesting geometry measurements.
+	 *
+	 * @param numRows number of rows down dip
+	 * @param numCols number of columns along strike
+	 * @param aveGridSpacing positive, finite nominal spacing in km, recorded for both directions
 	 */
 	public ApproxEvenlyGriddedSurface(int numRows,int numCols, double aveGridSpacing) {
 		Preconditions.checkArgument(Double.isFinite(aveGridSpacing) && aveGridSpacing > 0d,
@@ -68,38 +102,52 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 	}
 
 
-	/** Construct a surface from upper and lower traces, with no aseismic reduction. */
+	/**
+	 * Builds a surface from two traces, with area reduction disabled and the aseismic slip factor set to zero.
+	 *
+	 * @param upperFaultTrace trace defining the shallow edge
+	 * @param lowerFaultTrace trace defining the deep edge, in the same along-strike direction as the upper trace
+	 * @param aveGridSpacing positive, finite target spacing in km
+	 */
 	public ApproxEvenlyGriddedSurface(FaultTrace upperFaultTrace, FaultTrace lowerFaultTrace, double aveGridSpacing) {
 		this(upperFaultTrace, lowerFaultTrace, aveGridSpacing, false, 0d);
 	}
 
-	/** Construct a surface from upper and lower traces, optionally trimming its shallow area. */
+	/**
+	 * Builds a surface by passing the upper and lower traces, in that order, to
+	 * {@link #ApproxEvenlyGriddedSurface(List, double, boolean, double)}.
+	 *
+	 * @param upperFaultTrace trace defining the shallow edge
+	 * @param lowerFaultTrace trace defining the deep edge, in the same along-strike direction as the upper trace
+	 * @param aveGridSpacing positive, finite target spacing in km
+	 * @param aseisReducesArea whether to apply the aseismic slip factor as an area reduction
+	 * @param aseismicSlipFactor fraction of the full surface area to remove from the shallow edge, in [0, 1)
+	 *        when area reduction is enabled and ignored otherwise
+	 */
 	public ApproxEvenlyGriddedSurface(FaultTrace upperFaultTrace, FaultTrace lowerFaultTrace, double aveGridSpacing,
 			boolean aseisReducesArea, double aseismicSlipFactor) {
 		this(Arrays.asList(upperFaultTrace, lowerFaultTrace), aveGridSpacing, aseisReducesArea, aseismicSlipFactor);
 	}
 
-	/** Construct a surface from two or more traces in order from shallowest to deepest. */
+	/**
+	 * Builds a surface from two or more traces, with area reduction disabled and the aseismic slip factor set to zero.
+	 *
+	 * @param traces traces from shallowest to deepest, with corresponding ends and a common along-strike direction
+	 * @param aveGridSpacing positive, finite target spacing in km
+	 */
 	public ApproxEvenlyGriddedSurface(List<? extends FaultTrace> traces, double aveGridSpacing) {
 		this(traces, aveGridSpacing, false, 0d);
 	}
 
 	/**
-	 * Match trace points by fraction of three-dimensional along-strike length, then interpolate down dip
-	 * between adjacent traces. The upper trace gives the column direction, including for locally left-dipping
-	 * subsections.
+	 * Builds a surface from upper and lower traces and any intermediate traces, with optional aseismic area reduction.
 	 *
-	 * The average down-dip column length sets one row count for the surface. Each column allocates its
-	 * intervals by the lengths between its control points, keeping at least one interval per band. Every
-	 * control point is retained, but neighboring columns can place it on different rows. A grid cell can
-	 * therefore span a bend, and an aseismic cut can cross a control trace partway along strike.
-	 * If a change in allocation would fold a cell, use a common allocation based on average band lengths.
-	 * If sampling depth-varying traces folds the grid, also try one fewer along-strike interval.
-	 *
-	 * @param traces two or more traces in order from shallowest to deepest
-	 * @param aveGridSpacing target spacing in km
-	 * @param aseisReducesArea whether to trim a fraction of the area from the shallow edge
-	 * @param aseismicSlipFactor fraction of the gridded surface area to remove, in [0, 1) when trimming
+	 * @param traces two or more traces from shallowest to deepest, with corresponding ends and a common
+	 *        along-strike direction
+	 * @param aveGridSpacing positive, finite target spacing in km
+	 * @param aseisReducesArea whether to apply the aseismic slip factor as an area reduction
+	 * @param aseismicSlipFactor fraction of the full surface area to remove from the shallow edge, in [0, 1)
+	 *        when area reduction is enabled and ignored otherwise
 	 */
 	public ApproxEvenlyGriddedSurface(List<? extends FaultTrace> traces, double aveGridSpacing,
 			boolean aseisReducesArea, double aseismicSlipFactor) {
@@ -114,20 +162,10 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 		sameGridSpacing = true;
 
 		List<TraceSampler> samplers = new ArrayList<>(traces.size());
-		FaultTrace reference = null;
 		double totalLength = 0d;
 		boolean depthAffectsSampling = false;
 		for (int i = 0; i < traces.size(); i++) {
-			FaultTrace trace = traces.get(i);
-			validateTrace(trace, "Trace " + (i + 1));
-			double horizontalLength = trace.getTraceLength();
-			boolean hasStrike = horizontalLength > 0d;
-			// If the upper trace has no horizontal direction, use the first trace that does.
-			if (reference == null && hasStrike)
-				reference = trace;
-			if (reference != null && hasStrike && reference != trace)
-				trace = alignLowerTrace(reference, trace);
-			TraceSampler sampler = new TraceSampler(trace);
+			TraceSampler sampler = new TraceSampler(traces.get(i), "Trace " + (i + 1));
 			samplers.add(sampler);
 			totalLength += sampler.length();
 			depthAffectsSampling |= sampler.hasDepthVariation;
@@ -135,7 +173,7 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 		FaultTrace upper = traces.get(0);
 		upperFaultTrace = new FaultTrace(upper.getName());
 		upperFaultTrace.addAll(upper);
-		resampleAndValidateTraces(samplers);
+		resampleAndValidateSamplers(samplers);
 
 		int alongIntervals = Math.max(1, (int)Math.round(totalLength / traces.size() / aveGridSpacing));
 		Location[][] rows = buildRows(samplers, aveGridSpacing, alongIntervals);
@@ -373,7 +411,7 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 	/**
 	 * This explores an accuracy issue (final depth is right be lats and lons are more off)
 	 */
-	public static void test1(Location l1, Location l2) {
+	private static void test1(Location l1, Location l2) {
 		System.out.println("TEST-1");
 //		Location topLoc = new Location(-34.36338,-71.32979,50.0);
 //		Location botLoc = new Location(-33.94507,-72.7105,10.0);
@@ -397,7 +435,7 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 		System.out.println("");
 	}
 
-	public static void test2(Location l1, Location l2) {
+	private static void test2(Location l1, Location l2) {
 		System.out.println("TEST-2");
 		double numSubdivisions=100;
 		LocationVector dir = LocationUtils.vector(l1, l2);
@@ -455,27 +493,15 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 					"%s trace has an invalid location: %s", label, loc);
 	}
 
-	/** Match lower ends to upper ends without changing the authoritative upper direction. */
-	static FaultTrace alignLowerTrace(FaultTrace upper, FaultTrace lower) {
-		if (FaultUtils.getAbsAngleDiff(upper.getAveStrike(), lower.getAveStrike()) <= 90d
-				|| upper.getTraceLength() == 0d || lower.getTraceLength() == 0d)
-			return lower;
-		FaultTrace aligned = new FaultTrace(lower.getName());
-		aligned.addAll(lower);
-		aligned.reverse();
-		return aligned;
-	}
-
 	/** Use a spacing-independent check so loading and dynamically built sections agree. */
-	static FaultTrace[] resampleAndValidateTraces(FaultTrace upper, FaultTrace lower) {
-		validateTrace(upper, "Upper");
-		validateTrace(lower, "Lower");
-		List<TraceSampler> samplers = List.of(new TraceSampler(upper), new TraceSampler(lower));
-		List<FaultTrace> resampled = resampleAndValidateTraces(samplers);
-		return resampled.toArray(new FaultTrace[2]);
+	static List<FaultTrace> resampleAndValidateTraces(List<FaultTrace> traces) {
+		List<TraceSampler> samplers = new ArrayList<>(traces.size());
+		for (int i = 0; i < traces.size(); i++)
+			samplers.add(new TraceSampler(traces.get(i), "Trace " + (i + 1)));
+		return resampleAndValidateSamplers(samplers);
 	}
 
-	private static List<FaultTrace> resampleAndValidateTraces(List<TraceSampler> samplers) {
+	private static List<FaultTrace> resampleAndValidateSamplers(List<TraceSampler> samplers) {
 		int intervals = 10;
 		for (TraceSampler sampler : samplers)
 			intervals = Math.max(intervals, Math.max(sampler.trace.size() - 1, (int)Math.ceil(sampler.length())));
@@ -492,14 +518,21 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 		return resampled;
 	}
 
-	/** Sample by cumulative distance, with depth and horizontal distance both measured in km. */
-	private static final class TraceSampler {
+	/**
+	 * Places samples at equal intervals along the original trace using cumulative three-dimensional distance.
+	 * Each segment's length combines its horizontal distance and its change in depth, both in km. A vertical
+	 * segment therefore contributes its full depth change to the spacing.
+	 * {@link org.opensha.commons.util.FaultUtils#resampleTrace(FaultTrace, int) FaultUtils.resampleTrace}
+	 * sets the spacing from horizontal distance alone and interpolates depth at those sample locations.
+	 */
+	static final class TraceSampler {
 		private final FaultTrace trace;
 		private final double[] distances;
 		private final LocationVector[] segments;
 		private final boolean hasDepthVariation;
 
-		TraceSampler(FaultTrace trace) {
+		TraceSampler(FaultTrace trace, String label) {
+			validateTrace(trace, label);
 			this.trace = trace;
 			distances = new double[trace.size()];
 			segments = new LocationVector[trace.size() - 1];
@@ -528,7 +561,7 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 					sampled.add(trace.first());
 					continue;
 				}
-				double target = length * ((double)i / intervals);
+				double target = station(i, intervals);
 				while (distances[end] < target)
 					end++;
 				if (distances[end] == target) {
@@ -541,6 +574,31 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 			}
 			sampled.add(trace.last());
 			return sampled;
+		}
+
+		/** Cut the original polyline, retaining its vertices and sharing each cut between neighbors. */
+		List<FaultTrace> split(int count) {
+			FaultTrace cuts = sample(count);
+			List<FaultTrace> pieces = new ArrayList<>(count);
+			int vertex = 1;
+			for (int i = 0; i < count; i++) {
+				FaultTrace piece = new FaultTrace(trace.getName());
+				piece.add(cuts.get(i));
+				double start = station(i, count);
+				double end = station(i + 1, count);
+				while (vertex < trace.size() - 1 && distances[vertex] < end) {
+					if (distances[vertex] > start)
+						piece.add(trace.get(vertex));
+					vertex++;
+				}
+				piece.add(cuts.get(i + 1));
+				pieces.add(piece);
+			}
+			return pieces;
+		}
+
+		private double station(int index, int intervals) {
+			return length() * ((double)index / intervals);
 		}
 	}
 
@@ -567,8 +625,7 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 	}
 	
 	/**
-	 * This computes the average grid spacing for adjacent locations along strike (averaged over all rows as well)
-	 * @return
+	 * @return mean three-dimensional distance in km between adjacent nodes along strike, across all rows
 	 */
 	public double computeAveGridSpacingAlongStrike() {
 		double aveDist=0;
@@ -583,8 +640,7 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 	
 	
 	/**
-	 * This computes the average grid spacing for adjacent locations down dip (averaged over all cols as well)
-	 * @return
+	 * @return mean three-dimensional distance in km between adjacent nodes down dip, across all columns
 	 */
 	public double computeAveGridSpacingDownDip() {
 		double aveDist=0;
@@ -675,10 +731,7 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 
 
 	/**
-	 * Area-weighted mean of local cell-center dips, in degrees. Each cell uses
-	 * the tangent at its bilinear center; its Jacobian magnitude is the exact
-	 * area for a planar quadrilateral and a midpoint area estimate for a warped
-	 * cell. This is a mean local dip, not the dip of a fitted plane.
+	 * @return area-weighted mean of the local dips at cell centers, in degrees from horizontal
 	 */
 	@Override
 	public synchronized double getAveDip() {
@@ -687,11 +740,7 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 	}
 
 	/**
-	 * Azimuth of the area-weighted horizontal cell normals (degrees clockwise
-	 * from north). Nonvertical normals point upward; grid winding sets the side of a vertical
-	 * fault, avoiding sign flips from roundoff in a nearly zero Z component.
-	 * Horizontal cells carry no direction weight. If directions cancel, use
-	 * upper-edge strike + 90 degrees as a convention, not a measured direction.
+	 * @return azimuth 90 degrees clockwise from {@link #getAveStrike()}, in degrees clockwise from north
 	 */
 	@Override
 	public double getAveDipDirection() {
@@ -764,6 +813,7 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 				vector.getHorzDistance()*Math.cos(azimuth), origin.getDepth()-point.getDepth());
 	}
 
+	/** @return mean depth in km of the top grid row, after any aseismic area reduction */
 	@Override
 	public synchronized double getAveRupTopDepth() {
 		if (!Double.isNaN(aveUpperDepth))
@@ -776,6 +826,7 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 		return aveUpperDepth;
 	}
 	
+	/** @return mean depth in km of the bottom grid row */
 	public synchronized double getAveRupBottomDepth() {
 		if (!Double.isNaN(aveLowerDepth))
 			return aveLowerDepth;
@@ -789,9 +840,7 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 
 
 	/**
-	 * Area-weighted representative right-hand-rule strike. Dip direction is
-	 * derived from this cached value. If the horizontal normals cancel, use
-	 * the edge-strike convention documented by {@link #getAveDipDirection()}.
+	 * @return representative right-hand-rule strike of the grid, in degrees clockwise from north
 	 */
 	@Override
 	public synchronized double getAveStrike() {
@@ -800,6 +849,9 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 	}
 
 
+	/**
+	 * @return the original upper trace, even if the grid was trimmed, or the top row of a directly populated grid
+	 */
 	@Override
 	public FaultTrace getUpperEdge() {
 		return upperFaultTrace == null ? getRowAsTrace(0) : upperFaultTrace;

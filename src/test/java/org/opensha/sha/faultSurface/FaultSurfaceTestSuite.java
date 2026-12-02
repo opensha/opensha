@@ -8,6 +8,7 @@ import org.opensha.sha.faultSurface.cache.TestSurfaceDistanceCaches;
 @Suite.SuiteClasses({
 	TestSurfaceDistanceCaches.class,
 	GeoJSONFaultSectionTest.class,
+	ListricGeoJSONFaultSectionTest.class,
 	ApproxEvenlyGriddedSurfaceTest.class,
 	SurfaceOrderingTest.class
 	})

@@ -227,6 +227,11 @@ public class FaultSectionBranchAverager {
 		}
 
 		@Override
+		public List<FaultTrace> getFaultTraces() {
+			return refSect.getFaultTraces();
+		}
+
+		@Override
 		public double getAveRake() {
 			return avgRake;
 		}

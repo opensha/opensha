@@ -143,16 +143,15 @@ public class ApproxEvenlyGriddedSurfaceTest {
 	@Test
 	public void threeTracesUseCommonFractionalStations() {
 		FaultTrace upper = trace(0, 1, 0, 6);
-		FaultTrace middle = trace(0, 3, 7, 5, -1);
+		FaultTrace middle = trace(0, 3, -1, 5, 7);
 		FaultTrace lower = trace(3, 3, -2, 8);
 		var surface = new ApproxEvenlyGriddedSurface(List.of(upper, middle, lower), 4d);
 		assertEquals(3, surface.getNumRows());
 		assertEquals(3, surface.getNumCols());
-		assertEquals(middle.last(), surface.getLocation(1, 0));
-		assertEquals(middle.first(), surface.getLocation(1, 2));
-		assertEquals(location(0, 7, 3), middle.first());
+		assertEquals(middle.first(), surface.getLocation(1, 0));
+		assertEquals(middle.last(), surface.getLocation(1, 2));
 		assertEquals(3d, LocationUtils.horzDistance(upper.first(), surface.getLocation(0, 1)), 1e-8);
-		assertEquals(4d, LocationUtils.horzDistance(middle.last(), surface.getLocation(1, 1)), 1e-8);
+		assertEquals(4d, LocationUtils.horzDistance(middle.first(), surface.getLocation(1, 1)), 1e-8);
 		assertEquals(0.5 * lower.getTraceLength(),
 				LocationUtils.horzDistance(lower.first(), surface.getLocation(2, 1)), 1e-8);
 		assertEquals(90d * 14d / 41d, surface.getAveDip(), ANGLE_TOL);
