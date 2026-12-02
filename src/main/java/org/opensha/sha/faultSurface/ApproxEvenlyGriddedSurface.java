@@ -15,6 +15,7 @@ import org.opensha.commons.geo.LocationList;
 import org.opensha.commons.geo.LocationUtils;
 import org.opensha.commons.geo.LocationVector;
 import org.opensha.commons.util.FaultUtils;
+import org.opensha.sha.faultSurface.utils.GriddedSurfaceUtils;
 
 import com.google.common.base.Preconditions;
 
@@ -84,14 +85,16 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 	}
 
 	/**
-	 * Match trace points by fraction of along-strike length, then interpolate down dip between each adjacent pair.
-	 * Every resampled trace gets a row, even when the gap to its neighbor is smaller than the requested spacing.
-	 * The upper trace gives the column direction, including for locally left-dipping subsections.
+	 * Match trace points by fraction of three-dimensional along-strike length, then interpolate down dip
+	 * between adjacent traces. The upper trace gives the column direction, including for locally left-dipping
+	 * subsections.
 	 *
-	 * Each pair of adjacent traces has one row count based on its average down-dip width across all columns.
-	 * If the traces converge or diverge along strike, down-dip spacing and cell areas can vary substantially
-	 * within the same band. Aseismic trimming cuts at the same row fraction across all columns, so it cannot
-	 * cross an intermediate trace partway along strike.
+	 * The average down-dip column length sets one row count for the surface. Each column allocates its
+	 * intervals by the lengths between its control points, keeping at least one interval per band. Every
+	 * control point is retained, but neighboring columns can place it on different rows. A grid cell can
+	 * therefore span a bend, and an aseismic cut can cross a control trace partway along strike.
+	 * If a change in allocation would fold a cell, use a common allocation based on average band lengths.
+	 * If sampling depth-varying traces folds the grid, also try one fewer along-strike interval.
 	 *
 	 * @param traces two or more traces in order from shallowest to deepest
 	 * @param aveGridSpacing target spacing in km
@@ -110,56 +113,157 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 		gridSpacingDown = aveGridSpacing;
 		sameGridSpacing = true;
 
-		List<FaultTrace> aligned = new ArrayList<>(traces.size());
+		List<TraceSampler> samplers = new ArrayList<>(traces.size());
 		FaultTrace reference = null;
 		double totalLength = 0d;
+		boolean depthAffectsSampling = false;
 		for (int i = 0; i < traces.size(); i++) {
 			FaultTrace trace = traces.get(i);
 			validateTrace(trace, "Trace " + (i + 1));
-			double length = trace.getTraceLength();
-			totalLength += length;
-			if (reference == null && length > 0d)
+			double horizontalLength = trace.getTraceLength();
+			boolean hasStrike = horizontalLength > 0d;
+			// If the upper trace has no horizontal direction, use the first trace that does.
+			if (reference == null && hasStrike)
 				reference = trace;
-			// A collapsed upper trace has no direction. In that case use the first noncollapsed trace.
-			aligned.add(reference == null || length == 0d ? trace : alignLowerTrace(reference, trace));
+			if (reference != null && hasStrike && reference != trace)
+				trace = alignLowerTrace(reference, trace);
+			TraceSampler sampler = new TraceSampler(trace);
+			samplers.add(sampler);
+			totalLength += sampler.length();
+			depthAffectsSampling |= sampler.hasDepthVariation;
 		}
-		upperFaultTrace = new FaultTrace(aligned.get(0).getName());
-		upperFaultTrace.addAll(aligned.get(0));
-		resampleAndValidateTraces(aligned);
+		FaultTrace upper = traces.get(0);
+		upperFaultTrace = new FaultTrace(upper.getName());
+		upperFaultTrace.addAll(upper);
+		resampleAndValidateTraces(samplers);
 
-		int intervals = Math.max(1, (int)Math.round(totalLength / traces.size() / aveGridSpacing));
-		int cols = intervals + 1;
-		List<Location[]> rows = new ArrayList<>();
-		Location[] upper = FaultUtils.resampleTrace(aligned.get(0), intervals).toArray(new Location[cols]);
-		rows.add(upper);
-		for (int i = 1; i < aligned.size(); i++) {
-			FaultTrace resampled = FaultUtils.resampleTrace(aligned.get(i), intervals);
-			Location[] lower = resampled.toArray(new Location[cols]);
-			LocationVector[] directions = new LocationVector[cols];
-			double width = 0d;
-			for (int c = 0; c < cols; c++) {
-				validateTraceDepth(upper[c], lower[c], i, c);
-				if (lower[c].depth < upper[c].depth)
-					lower[c] = new Location(lower[c].lat, lower[c].lon, upper[c].depth);
-				directions[c] = LocationUtils.vector(upper[c], lower[c]);
-				width += Math.hypot(directions[c].getHorzDistance(), directions[c].getVertDistance());
-			}
-			int bandIntervals = Math.max(1, (int)Math.round(width / cols / aveGridSpacing));
-			for (int r = 1; r < bandIntervals; r++) {
-				Location[] row = new Location[cols];
-				for (int c = 0; c < cols; c++)
-					row[c] = interpolate(upper[c], directions[c], (double)r / bandIntervals);
-				rows.add(row);
-			}
-			rows.add(lower);
-			upper = lower;
+		int alongIntervals = Math.max(1, (int)Math.round(totalLength / traces.size() / aveGridSpacing));
+		Location[][] rows = buildRows(samplers, aveGridSpacing, alongIntervals);
+		if (depthAffectsSampling && alongIntervals > 1 && hasFoldedCell(rows)) {
+			// A slight change in station spacing can avoid connecting points across a sharp along-strike bend.
+			Location[][] coarser = buildRows(samplers, aveGridSpacing, alongIntervals - 1, false);
+			if (coarser != null && !hasFoldedCell(coarser))
+				rows = coarser;
 		}
-
 		int firstRow = aseisReducesArea && aseismicSlipFactor > 0d ? trimShallowArea(rows, aseismicSlipFactor) : 0;
-		setNumRowsAndNumCols(rows.size() - firstRow, cols);
-		for (int r = firstRow; r < rows.size(); r++)
+		int cols = rows[0].length;
+		setNumRowsAndNumCols(rows.length - firstRow, cols);
+		for (int r = firstRow; r < rows.length; r++)
 			for (int c = 0; c < cols; c++)
-				super.set(r - firstRow, c, rows.get(r)[c]);
+				super.set(r - firstRow, c, rows[r][c]);
+	}
+
+	private static Location[][] buildRows(List<TraceSampler> samplers, double aveGridSpacing, int alongIntervals) {
+		return buildRows(samplers, aveGridSpacing, alongIntervals, true);
+	}
+
+	private static Location[][] buildRows(List<TraceSampler> samplers, double aveGridSpacing, int alongIntervals,
+			boolean requireValidDepths) {
+		int cols = alongIntervals + 1;
+		int numBands = samplers.size() - 1;
+		Location[][] controls = new Location[samplers.size()][];
+		for (int i = 0; i < controls.length; i++)
+			controls[i] = samplers.get(i).sample(alongIntervals).toArray(new Location[cols]);
+
+		double[][] bandLengths = new double[cols][numBands];
+		double[] summedBandLengths = new double[numBands];
+		double totalWidth = 0d;
+		for (int c = 0; c < cols; c++) {
+			for (int band = 0; band < numBands; band++) {
+				Location top = controls[band][c];
+				Location bottom = controls[band + 1][c];
+				if (bottom.depth < top.depth) {
+					if (!requireValidDepths && bottom.depth + TRACE_DEPTH_TOLERANCE < top.depth)
+						return null;
+					validateTraceDepth(top, bottom, band + 1, c);
+					bottom = new Location(bottom.lat, bottom.lon, top.depth);
+					controls[band + 1][c] = bottom;
+				}
+				double length = Math.hypot(LocationUtils.horzDistance(top, bottom), bottom.depth - top.depth);
+				bandLengths[c][band] = length;
+				summedBandLengths[band] += length;
+				totalWidth += length;
+			}
+		}
+		int downIntervals = Math.max(numBands, (int)Math.round(totalWidth / cols / aveGridSpacing));
+		Location[][] rows = new Location[downIntervals + 1][cols];
+		int[] previousAllocation = null;
+		for (int c = 0; c < cols; c++) {
+			int[] allocation = allocateColumnIntervals(bandLengths[c], downIntervals);
+			fillColumn(rows, controls, c, allocation);
+			if (c > 0 && !Arrays.equals(previousAllocation, allocation) && hasFoldedCell(rows, c - 1)) {
+				// Align the bends for the whole surface if the varying row indices would fold a cell.
+				// Sums and averages give the same allocation since all bands have the same number of columns.
+				int[] sharedAllocation = allocateColumnIntervals(summedBandLengths, downIntervals);
+				for (int col = 0; col < cols; col++)
+					fillColumn(rows, controls, col, sharedAllocation);
+				break;
+			}
+			previousAllocation = allocation;
+		}
+
+		return rows;
+	}
+
+	private static boolean hasFoldedCell(Location[][] rows) {
+		for (int c = 0; c < rows[0].length - 1; c++)
+			if (hasFoldedCell(rows, c))
+				return true;
+		return false;
+	}
+
+	private static void fillColumn(Location[][] rows, Location[][] controls, int column, int[] allocation) {
+		int row = 0;
+		rows[row][column] = controls[0][column];
+		for (int band = 0; band < allocation.length; band++) {
+			Location top = controls[band][column];
+			Location bottom = controls[band + 1][column];
+			int intervals = allocation[band];
+			if (intervals > 1) {
+				LocationVector direction = LocationUtils.vector(top, bottom);
+				for (int i = 1; i < intervals; i++)
+					rows[++row][column] = interpolate(top, direction, (double)i / intervals);
+			}
+			rows[++row][column] = bottom;
+		}
+	}
+
+	private static boolean hasFoldedCell(Location[][] rows, int left) {
+		int right = left + 1;
+		for (int r = 0; r < rows.length - 1; r++) {
+			Location origin = rows[r][left];
+			if (GriddedSurfaceUtils.isFoldedCell(Vector3D.ZERO, localVector(origin, rows[r][right]),
+					localVector(origin, rows[r + 1][right]), localVector(origin, rows[r + 1][left])))
+				return true;
+		}
+		return false;
+	}
+
+	/** Give each band one interval, then allocate extras to reduce the spread of interval lengths. */
+	private static int[] allocateColumnIntervals(double[] lengths, int totalIntervals) {
+		int[] intervals = new int[lengths.length];
+		Arrays.fill(intervals, 1);
+		if (lengths.length == 1) {
+			intervals[0] = totalIntervals;
+			return intervals;
+		}
+		for (int used = lengths.length; used < totalIntervals; used++) {
+			int best = 0;
+			double bestGain = -1d;
+			for (int band = 0; band < lengths.length; band++) {
+				int count = intervals[band];
+				double length = lengths[band];
+				// Splitting a band of length L into n equal intervals contributes L²/n to the
+				// sum of squared interval lengths. Add the interval that reduces this sum the most.
+				double gain = length * length / (count * (count + 1d));
+				if (gain > bestGain) {
+					bestGain = gain;
+					best = band;
+				}
+			}
+			intervals[best]++;
+		}
+		return intervals;
 	}
 
 	private static Location interpolate(Location start, LocationVector direction, double fraction) {
@@ -170,11 +274,11 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 	}
 
 	/** Find the row interval containing the cut, then keep the requested area below it. */
-	private static int trimShallowArea(List<Location[]> rows, double fractionRemoved) {
-		double[] stripAreas = new double[rows.size() - 1];
+	private static int trimShallowArea(Location[][] rows, double fractionRemoved) {
+		double[] stripAreas = new double[rows.length - 1];
 		double totalArea = 0d;
 		for (int r = 0; r < stripAreas.length; r++) {
-			stripAreas[r] = stripArea(rows.get(r), rows.get(r + 1));
+			stripAreas[r] = stripArea(rows[r], rows[r + 1]);
 			totalArea += stripAreas[r];
 		}
 		Preconditions.checkState(totalArea > 0d && Double.isFinite(totalArea),
@@ -192,8 +296,8 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 					return r;
 				// Interpolate from the deeper row toward the shallower one. One fraction across all columns
 				// gives a continuous new upper edge. The deeper rows stay exactly where they were.
-				Location[] shallow = rows.get(r);
-				Location[] deep = rows.get(r + 1);
+				Location[] shallow = rows[r];
+				Location[] deep = rows[r + 1];
 				LocationVector[] directions = new LocationVector[deep.length];
 				for (int c = 0; c < deep.length; c++)
 					directions[c] = LocationUtils.vector(deep[c], shallow[c]);
@@ -212,7 +316,7 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 					else
 						high = fraction;
 				}
-				rows.set(r, cut);
+				rows[r] = cut;
 				return r;
 			}
 			areaBelow += strip;
@@ -366,17 +470,18 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 	static FaultTrace[] resampleAndValidateTraces(FaultTrace upper, FaultTrace lower) {
 		validateTrace(upper, "Upper");
 		validateTrace(lower, "Lower");
-		List<FaultTrace> resampled = resampleAndValidateTraces(List.of(upper, lower));
+		List<TraceSampler> samplers = List.of(new TraceSampler(upper), new TraceSampler(lower));
+		List<FaultTrace> resampled = resampleAndValidateTraces(samplers);
 		return resampled.toArray(new FaultTrace[2]);
 	}
 
-	private static List<FaultTrace> resampleAndValidateTraces(List<FaultTrace> aligned) {
+	private static List<FaultTrace> resampleAndValidateTraces(List<TraceSampler> samplers) {
 		int intervals = 10;
-		for (FaultTrace trace : aligned)
-			intervals = Math.max(intervals, Math.max(trace.size() - 1, (int)Math.ceil(trace.getTraceLength())));
-		List<FaultTrace> resampled = new ArrayList<>(aligned.size());
-		for (int i = 0; i < aligned.size(); i++) {
-			FaultTrace trace = FaultUtils.resampleTrace(aligned.get(i), intervals);
+		for (TraceSampler sampler : samplers)
+			intervals = Math.max(intervals, Math.max(sampler.trace.size() - 1, (int)Math.ceil(sampler.length())));
+		List<FaultTrace> resampled = new ArrayList<>(samplers.size());
+		for (int i = 0; i < samplers.size(); i++) {
+			FaultTrace trace = samplers.get(i).sample(intervals);
 			if (i > 0) {
 				FaultTrace previous = resampled.get(i - 1);
 				for (int c = 0; c <= intervals; c++)
@@ -385,6 +490,58 @@ public class ApproxEvenlyGriddedSurface extends AbstractEvenlyGriddedSurfaceWith
 			resampled.add(trace);
 		}
 		return resampled;
+	}
+
+	/** Sample by cumulative distance, with depth and horizontal distance both measured in km. */
+	private static final class TraceSampler {
+		private final FaultTrace trace;
+		private final double[] distances;
+		private final LocationVector[] segments;
+		private final boolean hasDepthVariation;
+
+		TraceSampler(FaultTrace trace) {
+			this.trace = trace;
+			distances = new double[trace.size()];
+			segments = new LocationVector[trace.size() - 1];
+			boolean varies = false;
+			for (int i = 0; i < segments.length; i++) {
+				LocationVector segment = LocationUtils.vector(trace.get(i), trace.get(i + 1));
+				segments[i] = segment;
+				distances[i + 1] = distances[i] + Math.hypot(segment.getHorzDistance(), segment.getVertDistance());
+				varies |= segment.getVertDistance() != 0d;
+			}
+			hasDepthVariation = varies;
+		}
+
+		double length() {
+			return distances[distances.length - 1];
+		}
+
+		FaultTrace sample(int intervals) {
+			FaultTrace sampled = new FaultTrace(trace.getName());
+			sampled.add(trace.first());
+			double length = length();
+			int end = 1;
+			for (int i = 1; i < intervals; i++) {
+				if (length == 0d) {
+					// A trace collapsed to a point still contributes a location in every column.
+					sampled.add(trace.first());
+					continue;
+				}
+				double target = length * ((double)i / intervals);
+				while (distances[end] < target)
+					end++;
+				if (distances[end] == target) {
+					sampled.add(trace.get(end));
+				} else {
+					double start = distances[end - 1];
+					double fraction = (target - start) / (distances[end] - start);
+					sampled.add(interpolate(trace.get(end - 1), segments[end - 1], fraction));
+				}
+			}
+			sampled.add(trace.last());
+			return sampled;
+		}
 	}
 
 	private static void validateTraceDepth(Location upper, Location lower, int upperTraceNumber, int station) {

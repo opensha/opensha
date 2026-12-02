@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.ListIterator;
 import java.util.function.Function;
 
+import org.apache.commons.math3.geometry.euclidean.threed.Vector3D;
 import org.apache.commons.math3.util.Precision;
 import org.opensha.commons.geo.BorderType;
 import org.opensha.commons.geo.Location;
@@ -41,6 +42,30 @@ public class GriddedSurfaceUtils {
 
 	/** minimum depth for Campbell model */
 	public final static double SEIS_DEPTH = 3d;
+
+	/**
+	 * Check whether a bilinear grid cell changes orientation across its corners. Inputs are the upper-left,
+	 * upper-right, lower-right, and lower-left points in the same Cartesian frame, in km.
+	 */
+	public static boolean isFoldedCell(Vector3D a, Vector3D b, Vector3D c, Vector3D d) {
+		Vector3D alongTop = b.subtract(a);
+		Vector3D alongBottom = c.subtract(d);
+		Vector3D downLeft = d.subtract(a);
+		Vector3D downRight = c.subtract(b);
+		Vector3D reference = null;
+		for (Vector3D along : new Vector3D[] {alongTop, alongBottom}) {
+			for (Vector3D down : new Vector3D[] {downLeft, downRight}) {
+				Vector3D normal = down.crossProduct(along);
+				if (normal.getNorm() < 1e-12)
+					continue;
+				if (reference == null)
+					reference = normal;
+				else if (reference.dotProduct(normal) <= 0d)
+					return true;
+			}
+		}
+		return false;
+	}
 
 	/**
 	 * Whether representative physical dip is left of the surface's native edge order.

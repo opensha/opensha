@@ -7,6 +7,7 @@ import java.util.List;
 import org.junit.Test;
 import org.opensha.commons.geo.Location;
 import org.opensha.commons.geo.LocationUtils;
+import org.opensha.sha.simulators.stiffness.patches.TriangularSubSectPatchBuilder;
 
 /** Analytic local Cartesian fixtures; nominal grid spacing is intentionally unrelated to cell area. */
 public class ApproxEvenlyGriddedSurfaceTest {
@@ -156,6 +157,97 @@ public class ApproxEvenlyGriddedSurfaceTest {
 				LocationUtils.horzDistance(lower.first(), surface.getLocation(2, 1)), 1e-8);
 		assertEquals(90d * 14d / 41d, surface.getAveDip(), ANGLE_TOL);
 		assertEquals(41d, surface.getArea(), 1e-4);
+	}
+
+	@Test
+	public void alongStrikeStationsIncludeVerticalTraceLength() {
+		FaultTrace upper = trace(0, 1, 0);
+		upper.add(location(0, 0, 9));
+		upper.add(location(0, 0, 9));
+		upper.add(location(0, 6, 9));
+		FaultTrace lower = trace(0, 11, 0, 6);
+		lower.add(0, location(0, 0, 3));
+		var surface = new ApproxEvenlyGriddedSurface(upper, lower, 3.5);
+		assertEquals(5, surface.getNumCols());
+		assertEquals(upper.first(), surface.getLocation(0, 0));
+		assertEquals(location(0, 0, 4.5), surface.getLocation(0, 1));
+		assertEquals(location(0, 0, 8), surface.getLocation(0, 2));
+		assertEquals(2.5, LocationUtils.horzDistance(upper.first(), surface.getLocation(0, 3)), 1e-8);
+		assertEquals(upper.last(), surface.getLocation(0, 4));
+		assertEquals(lower.last(), surface.getLocation(1, 4));
+	}
+
+	@Test
+	public void obliqueBendUsesDifferentRowsAndAllowsAseismicCutAcrossIt() {
+		List<FaultTrace> traces = obliqueBend(80, 20);
+		FaultTrace middle = traces.get(1);
+		var full = new ApproxEvenlyGriddedSurface(traces, 2d);
+		assertEquals(5, full.getNumRows());
+		int lastCol = full.getNumCols() - 1;
+		assertEquals(middle.first(), full.getLocation(1, 0));
+		assertEquals(middle.last(), full.getLocation(3, lastCol));
+		for (int c = 0; c <= lastCol; c++) {
+			double depth = middle.first().depth + (middle.last().depth - middle.first().depth) * c / lastCol;
+			// Longitude increases down dip on both sides of this bend.
+			double lon = middle.first().lon + (middle.last().lon - middle.first().lon) * c / lastCol;
+			boolean foundControl = false;
+			for (int r = 1; r < full.getNumRows(); r++) {
+				Location start = full.getLocation(r - 1, c);
+				Location end = full.getLocation(r, c);
+				assertTrue(Math.hypot(LocationUtils.horzDistance(start, end), end.depth - start.depth) < 2.8);
+				if (Math.abs(end.lon - lon) < 1e-8 && Math.abs(end.depth - depth) < 1e-8)
+					foundControl = true;
+			}
+			assertTrue("missing bend in column " + c, foundControl);
+		}
+		assertFalse(new TriangularSubSectPatchBuilder(31, 'N').buildPatches(full, 90d).isEmpty());
+
+		var trimmed = new ApproxEvenlyGriddedSurface(traces, 2d, true, 0.5);
+		assertEquals(0.5 * full.getArea(), trimmed.getArea(), 1e-7);
+		assertTrue(trimmed.getLocation(0, 0).lon > middle.first().lon);
+		assertTrue(trimmed.getLocation(0, lastCol).depth < middle.last().depth);
+	}
+
+	@Test
+	public void sharpObliqueBendFallsBackToSharedRowsForTriangulation() {
+		List<FaultTrace> traces = obliqueBend(90, 0);
+		var surface = new ApproxEvenlyGriddedSurface(traces, 2d);
+		assertEquals(traces.get(1).first(), surface.getLocation(2, 0));
+		assertEquals(traces.get(1).last(), surface.getLocation(2, surface.getNumCols() - 1));
+		assertFalse(new TriangularSubSectPatchBuilder(31, 'N').buildPatches(surface, 90d).isEmpty());
+	}
+
+	@Test
+	public void depthVaryingHairpinRetriesWithOneFewerAlongStrikeInterval() {
+		// Crafton Hills subsection 0. The lower trace doubles back and changes depth sharply.
+		FaultTrace upper = new FaultTrace("upper");
+		upper.add(new Location(34.03819, -117.24844, 0d));
+		upper.add(new Location(34.03116, -117.23881, 0d));
+		upper.add(new Location(34.027653529755554, -117.22024969794143, 0d));
+		FaultTrace lower = new FaultTrace("lower");
+		lower.add(new Location(34.01240891422692, -117.23904777162456, 4.362580850020099));
+		lower.add(new Location(34.02478061743531, -117.24624645214656, 2.424323974609375));
+		lower.add(new Location(33.93619188055543, -117.23177734488532, 18.438730981497415));
+		var surface = new ApproxEvenlyGriddedSurface(upper, lower, 2d);
+		assertFalse(new TriangularSubSectPatchBuilder(11, 'S').buildPatches(surface, 90d).isEmpty());
+	}
+
+	private static List<FaultTrace> obliqueBend(double steepDip, double shallowDip) {
+		double steep = Math.toRadians(steepDip);
+		double shallow = Math.toRadians(shallowDip);
+		FaultTrace upper = trace(0, 1, 0, 12);
+		FaultTrace middle = new FaultTrace(null);
+		FaultTrace lower = new FaultTrace(null);
+		for (int c = 0; c < 2; c++) {
+			double north = c * 12d;
+			double upperWidth = 2d + c * 4d;
+			double lowerWidth = 8d - upperWidth;
+			double east = upperWidth * Math.cos(steep);
+			double depth = 1d + upperWidth * Math.sin(steep);
+			middle.add(location(east, north, depth));
+			lower.add(location(east + lowerWidth * Math.cos(shallow), north, depth + lowerWidth * Math.sin(shallow)));
+		}
+		return List.of(upper, middle, lower);
 	}
 
 	@Test

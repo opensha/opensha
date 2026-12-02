@@ -6,6 +6,7 @@ import org.opensha.commons.geo.Location;
 import org.opensha.commons.geo.utm.UTM;
 import org.opensha.commons.geo.utm.WGS84;
 import org.opensha.sha.faultSurface.EvenlyGriddedSurface;
+import org.opensha.sha.faultSurface.utils.GriddedSurfaceUtils;
 
 /** Cartesian grid snapshot and cell validation. Coordinates are in km, with Z pointing up. */
 final class GriddedSurfaceGeometry {
@@ -42,23 +43,11 @@ final class GriddedSurfaceGeometry {
 		for (int r = 0; r < rows - 1; r++) {
 			for (int c = 0; c < cols - 1; c++) {
 				Preconditions.checkArgument(cellArea(r, c) > 1e-12, "Collapsed cell (%s,%s)", r, c);
-				Vector3D reference = null;
 				// Check the original cell's tangents before choosing upward-facing
 				// triangle normals. Reversed winding is valid; a folded cell is not.
-				for (int v = 0; v <= 1; v++) {
-					for (int u = 0; u <= 1; u++) {
-						Vector3D along = points[r + v][c + 1].subtract(points[r + v][c]);
-						Vector3D down = points[r + 1][c + u].subtract(points[r][c + u]);
-						Vector3D normal = down.crossProduct(along);
-						if (normal.getNorm() < 1e-12)
-							continue;
-						normal = normal.normalize();
-						if (reference != null)
-							Preconditions.checkArgument(reference.dotProduct(normal) > 0, "Folded cell (%s,%s)", r, c);
-						else
-							reference = normal;
-					}
-				}
+				Preconditions.checkArgument(!GriddedSurfaceUtils.isFoldedCell(
+						points[r][c], points[r][c + 1], points[r + 1][c + 1], points[r + 1][c]),
+						"Folded cell (%s,%s)", r, c);
 			}
 		}
 	}

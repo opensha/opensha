@@ -84,9 +84,9 @@ public class SubSectStiffnessCalculator {
 	public enum PatchGenerationStrategy {
 		/**
 		 * Stirling rectangles or direct triangles, selected separately for each supplied surface.
-		 * Bump this version when either builder or its kernel/aggregation conventions change.
+		 * Bump this version when surface discretization, either builder, or its kernel/aggregation conventions change.
 		 */
-		AUTO(14),
+		AUTO(15),
 		/** Equal-sized overlapping rectangles; rejects any non-Stirling surface. */
 		STIRLING_FILL_OVERLAP(1),
 		/** Equal-sized centered rectangles; rejects any non-Stirling surface. */

@@ -10,8 +10,8 @@ import org.opensha.sha.faultSurface.FaultSection;
 
 /** Direct triangulation of grid cells, requiring no planar projection or unwrapping. */
 public final class TriangularSubSectPatchBuilder implements SubSectPatchBuilder {
-	/** Includes the triangle geometry, kernel, and area-weighted aggregation convention. */
-	public static final int VERSION = 3;
+	/** Includes surface discretization, triangle geometry, kernel, and area-weighted aggregation. */
+	public static final int VERSION = 4;
 	private final int zone;
 	private final char letter;
 
