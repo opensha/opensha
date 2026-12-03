@@ -985,12 +985,10 @@ BranchAverageableModule<PlausibilityConfiguration> {
 			// Before strategies were introduced, saved calculators only recorded alignment.
 			// An explicit current strategy takes precedence, independent of JSON field order.
 			if (strategy == null) {
-				if (legacyAlignment == null)
-					strategy = PatchGenerationStrategy.AUTO;
+				if (legacyAlignment == null || legacyAlignment.equals("FILL_OVERLAP"))
+					strategy = PatchGenerationStrategy.STIRLING_FILL_OVERLAP;
 				else if (legacyAlignment.equals("CENTER"))
 					strategy = PatchGenerationStrategy.STIRLING_CENTERED;
-				else if (legacyAlignment.equals("FILL_OVERLAP"))
-					strategy = PatchGenerationStrategy.STIRLING_FILL_OVERLAP;
 				else
 					throw new JsonParseException("Unknown legacy patchAlignment: "+legacyAlignment);
 			}

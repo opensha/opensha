@@ -239,10 +239,10 @@ public class AutoPatchGenerationTest {
 
 		var object = gson.toJsonTree(calculator(sections, PatchGenerationStrategy.AUTO, 1)).getAsJsonObject();
 		object.remove("patchGenerationStrategy");
-		assertEquals(PatchGenerationStrategy.AUTO,
+		assertEquals(PatchGenerationStrategy.STIRLING_FILL_OVERLAP,
 				gson.fromJson(object, SubSectStiffnessCalculator.class).getPatchGenerationStrategy());
 		object.add("patchGenerationStrategy", com.google.gson.JsonNull.INSTANCE);
-		assertEquals(PatchGenerationStrategy.AUTO,
+		assertEquals(PatchGenerationStrategy.STIRLING_FILL_OVERLAP,
 				gson.fromJson(object, SubSectStiffnessCalculator.class).getPatchGenerationStrategy());
 		for (boolean centered : new boolean[] { false, true }) {
 			object.addProperty("patchAlignment", centered ? "CENTER" : "FILL_OVERLAP");

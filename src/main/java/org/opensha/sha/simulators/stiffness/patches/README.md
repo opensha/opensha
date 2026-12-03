@@ -191,11 +191,16 @@ Both triangular strategies include this capping convention.
 
 ## Configuration and caches
 
-Plausibility JSON records only `patchGenerationStrategy`; new files omit the old
-`patchAlignment` field. A missing or null strategy defaults to AUTO unless a
-legacy alignment-only setting is present: `CENTER` selects `STIRLING_CENTERED`,
-and `FILL_OVERLAP` selects `STIRLING_FILL_OVERLAP`. An explicit current strategy
-wins over a legacy alignment field, independent of JSON field order. The
+New Coulomb rupture-set configurations record their strategy as `patchStrategy`.
+The general CLI preset uses `AUTO` by default. NSHM23, NSHM27, and PRVI25 use
+`STIRLING_FILL_OVERLAP` through their shared Coulomb plausibility model. Older
+rupture-set configuration files with no strategy use `STIRLING_FILL_OVERLAP`.
+
+Plausibility JSON records the strategy as `patchGenerationStrategy`. A missing
+or null strategy uses the legacy alignment when present. `CENTER` selects
+`STIRLING_CENTERED`, and `FILL_OVERLAP` or a missing alignment selects
+`STIRLING_FILL_OVERLAP`. An explicit strategy wins over a legacy alignment
+field, independent of JSON field order. The
 former name `TRIANGULAR_LAYERED` is accepted when loading and written back as
 `TRIANGULAR_NEAR_FAR`. The short-lived `STIRLING` strategy name and removed
 projected `GENERIC` strategy are not supported.

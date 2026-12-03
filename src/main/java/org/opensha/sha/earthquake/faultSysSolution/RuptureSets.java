@@ -618,8 +618,7 @@ public class RuptureSets {
 		// if true, allow splays (using default settings)
 		@Expose	private boolean splays = false;
 		// COULOMB
-		// patch generation strategy; initialize to STIRLING_FILL_OVERLAP so that previously serialized files get the original algorithm
-		@Expose private PatchGenerationStrategy patchStrategy = PatchGenerationStrategy.STIRLING_FILL_OVERLAP;
+		@Expose private PatchGenerationStrategy patchStrategy;
 		// grid spacing for coulomb calculations
 		@Expose	private double stiffGridSpacing = 2d;
 		// coefficient of friction for coulomb calculations
@@ -629,7 +628,7 @@ public class RuptureSets {
 		public CoulombRupSetConfig(List<? extends FaultSection> subSects, String fmPrefix,
 				RupSetScalingRelationship scale, PatchGenerationStrategy patchStrategy) {
 			this.fmPrefix = fmPrefix;
-			this.patchStrategy = patchStrategy;
+			this.patchStrategy = patchStrategy == null ? PatchGenerationStrategy.AUTO : patchStrategy;
 			init(subSects, scale);
 		}
 
@@ -816,7 +815,7 @@ public class RuptureSets {
 		public SubSectStiffnessCalculator getStiffnessCalc() {
 			if (stiffnessCalc == null) {
 				stiffnessCalc = new SubSectStiffnessCalculator(
-						subSects, stiffGridSpacing, 3e4, 3e4, coeffOfFriction, PatchGenerationStrategy.AUTO, 1d);
+						subSects, stiffGridSpacing, 3e4, 3e4, coeffOfFriction, patchStrategy, 1d);
 				stiffnessCache = stiffnessCalc.getAggregationCache(StiffnessType.CFF);
 			}
 			return stiffnessCalc;
@@ -1287,6 +1286,9 @@ public class RuptureSets {
 		Gson gson = buildGson();
 		
 		RupSetConfig config = gson.fromJson(jsonReader, clazz);
+		// Legacy files did not record a patch strategy.
+		if (config instanceof CoulombRupSetConfig coulomb && coulomb.patchStrategy == null)
+			coulomb.patchStrategy = PatchGenerationStrategy.STIRLING_FILL_OVERLAP;
 		config.init(subSects, scale);
 		return config;
 	}
@@ -1339,8 +1341,8 @@ public class RuptureSets {
 				ops.addOption(null, "bilateral", false, "Flag to enable bilateral rupture. Also see --bilateral-variation-mode.");
 				ops.addOption(null, "bilateral-variation-mode", true, "Bilateral variation mode, see figure 13 of Milner et al. (2022). Options:"
 						+FaultSysTools.enumOptions(SecondaryVariations.class));
-				ops.addOption(null, "patches", true, "Coulomb patch generation strategy; deafult is AUTO. Options: "
-						+FaultSysTools.enumOptions(PatchGenerationStrategy.class));
+				ops.addOption(null, "patches", true, "Coulomb patch generation strategy (default AUTO). Options "
+						+ FaultSysTools.enumOptions(PatchGenerationStrategy.class));
 			}
 		},
 		SIMPLE_AZIMUTHAL(SimpleAzimuthalRupSetConfig.class) {

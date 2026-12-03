@@ -7,7 +7,10 @@ import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.util.Enumeration;
+import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -16,11 +19,15 @@ import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.opensha.commons.util.FileUtils;
+import org.opensha.sha.earthquake.faultSysSolution.RuptureSets.CoulombRupSetConfig;
 import org.opensha.sha.earthquake.faultSysSolution.modules.GridSourceProvider;
 import org.opensha.sha.earthquake.faultSysSolution.modules.SectAreas;
 import org.opensha.sha.earthquake.faultSysSolution.modules.SectSlipRates;
+import org.opensha.sha.earthquake.rupForecastImpl.nshm23.logicTree.NSHM23_ScalingRelationships;
+import org.opensha.sha.simulators.stiffness.SubSectStiffnessCalculator.PatchGenerationStrategy;
 
 import com.google.common.io.Files;
+import com.google.gson.JsonParser;
 
 import scratch.UCERF3.U3FaultSystemRupSet;
 import scratch.UCERF3.U3FaultSystemSolution;
@@ -69,6 +76,32 @@ public class RupSetSaveLoadTests {
 		demoSolZip.close();
 		demoOldRupSetZip.close();
 		demoOldSolZip.close();
+	}
+
+	@Test
+	public void testCoulombConfigPatchStrategy() throws IOException {
+		var sections = List.of(demoRupSet.getFaultSectionData(0));
+		var scale = NSHM23_ScalingRelationships.LOGA_C4p2;
+		for (var strategy : PatchGenerationStrategy.values()) {
+			var config = new CoulombRupSetConfig(sections, null, scale, strategy);
+			assertEquals(strategy, config.getStiffnessCalc().getPatchGenerationStrategy());
+			var json = new StringWriter();
+			RuptureSets.serializeConfig(config, json);
+			var restored = (CoulombRupSetConfig) RuptureSets.deserializeConfig(
+					CoulombRupSetConfig.class, sections, scale, new StringReader(json.toString()));
+			assertEquals(strategy, restored.getStiffnessCalc().getPatchGenerationStrategy());
+		}
+
+		var config = new CoulombRupSetConfig(sections, null, scale, null);
+		assertEquals(PatchGenerationStrategy.AUTO, config.getStiffnessCalc().getPatchGenerationStrategy());
+		var json = new StringWriter();
+		RuptureSets.serializeConfig(config, json);
+		var legacyJson = JsonParser.parseString(json.toString()).getAsJsonObject();
+		assertEquals("AUTO", legacyJson.remove("patchStrategy").getAsString());
+		var restored = (CoulombRupSetConfig) RuptureSets.deserializeConfig(
+				CoulombRupSetConfig.class, sections, scale, new StringReader(legacyJson.toString()));
+		assertEquals(PatchGenerationStrategy.STIRLING_FILL_OVERLAP,
+				restored.getStiffnessCalc().getPatchGenerationStrategy());
 	}
 
 	@Test
