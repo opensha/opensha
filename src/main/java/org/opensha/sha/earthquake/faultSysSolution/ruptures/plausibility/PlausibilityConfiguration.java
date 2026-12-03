@@ -958,9 +958,11 @@ BranchAverageableModule<PlausibilityConfiguration> {
 					} else {
 						String name = in.nextString();
 						try {
-							strategy = PatchGenerationStrategy.valueOf(name);
+							strategy = name.equals("TRIANGULAR_LAYERED") ? PatchGenerationStrategy.TRIANGULAR_NEAR_FAR
+									: PatchGenerationStrategy.valueOf(name);
 						} catch (IllegalArgumentException e) {
-							throw new JsonParseException("Unsupported or retired patch generation strategy: "+name, e);
+							throw new JsonParseException(
+									"Unsupported or retired patch generation strategy: " + name, e);
 						}
 					}
 					break;

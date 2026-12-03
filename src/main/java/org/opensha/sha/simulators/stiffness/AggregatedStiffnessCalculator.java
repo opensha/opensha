@@ -220,6 +220,9 @@ public class AggregatedStiffnessCalculator {
 			protected double calculate(AggregationInput input) {
 				if (input.weights != null)
 					return DataUtils.weightedMedian(input.values, input.weights);
+				// A one-patch section supplies no samples after excluding patch self-interactions.
+				if (input.values.length == 0)
+					return Double.NaN;
 				if (!input.sorted) {
 					Arrays.sort(input.values);
 					input.sorted = true;

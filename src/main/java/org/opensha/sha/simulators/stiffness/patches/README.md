@@ -4,15 +4,16 @@
 
 - `STIRLING_FILL_OVERLAP`: overlapping equal-sized rectangular Okada patches.
 - `STIRLING_CENTERED`: equal-sized rectangles centered in evenly divided intervals.
+- `STIRLING_FILL`: fit one rectangular Okada patch to each supplied Stirling grid cell.
 - `TRIANGULAR`: split every supplied grid cell into two finite triangles,
   including on Stirling surfaces.
-- `TRIANGULAR_LAYERED`: use the same mesh as `TRIANGULAR` and select the
-  source calculation by distance.
-- `AUTO` (the default, also selected by null): use fill-overlap rectangles for each
-  supplied Stirling surface and layered triangles for every other `EvenlyGriddedSurface`.
+- `TRIANGULAR_NEAR_FAR`: use the same mesh as `TRIANGULAR`, with analytical
+  triangles nearby and point-source quadrature farther away.
+- `AUTO` (the default, also selected by null) uses `STIRLING_FILL` for each supplied
+  Stirling surface and `TRIANGULAR_NEAR_FAR` for every other `EvenlyGriddedSurface`.
   Rectangular and triangular patches can interact in the same calculation.
 
-Both explicit Stirling strategies require `StirlingGriddedSurface`; other types
+The explicit Stirling strategies require `StirlingGriddedSurface`; other types
 throw an exception. No strategy substitutes a simpler surface for the section's
 supplied geometry. All strategies require `EvenlyGriddedSurface`.
 
@@ -35,11 +36,10 @@ Start with `GenericSubSectPatchBuilder.java` in this package to locate that work
 
 ## Surface sampling and patch geometry
 
-Triangle mode requests the surface at the specified spacing (2 km above).
-Stirling rectangle placement requests a finer surface at `spacing/10` to preserve
-legacy center interpolation and local strikes. AUTO first requests the coarse
-surface to determine its type, then requests the finer surface only for Stirling
-placement. Both requests preserve the calculator's aseismicity settings.
+AUTO, both triangle modes, and `STIRLING_FILL` request the surface at the specified
+spacing (2 km above). The fixed-size square modes request a finer surface at
+`spacing/10` to preserve legacy center interpolation and local strikes. All requests
+preserve the calculator's aseismicity settings.
 Cache naming and weighting selection do not construct surfaces or patches.
 
 Triangles split each cell on the same diagonal. They preserve supplied boundary
@@ -50,12 +50,16 @@ half-triangles are omitted. Folded cells, collapsed interiors, and surfaces with
 fewer than two rows or columns are rejected. Failure diagnostics identify the
 section when patches are built through its section-aware builder.
 
-Triangles always tile the supplied cells. Stirling rectangles retain the legacy
-boundary spillover and, for `STIRLING_FILL_OVERLAP`, overlapping placement. Area weights use
-actual patch areas; they do not compensate for rectangle overlap or spillover.
+`STIRLING_FILL` uses the same cells as the triangle modes. Each rectangle is
+centered at the mean of the four nodes and oriented using the averaged opposite
+edges. Its length is the magnitude of the mean along-strike edge vector. Its
+width preserves the combined area of the two triangles in that cell. Fitted
+rectangles can overlap or leave gaps where neighboring cells bend, twist, or
+have oblique down-dip edges. The legacy Stirling modes retain square patches and
+their existing placement.
 
 Sources have uniform unit slip. All kernels evaluate receivers at their
-centroids. Source shape and, in the layered strategy, separation determine
+centroids. Source shape and, in the near/far strategy, separation determine
 the elastic kernel independently of receiver shape.
 
 `StiffnessPatch` contains shared Cartesian geometry. `RectangularPatch` adds
@@ -98,10 +102,10 @@ CFF clipping policy is described below.
 Singular/nonfinite values are rejected by weighted aggregation rather than
 silently counted as negative interactions.
 
-### Layered triangle kernel
+### Near/far triangle kernel
 
-Layered triangles, used by `AUTO` and `TRIANGULAR_LAYERED`, follow the RSQSim
-defaults `tgfDist1 = 20` and `tgfDist2 = 100`. The kernel divides 3D centroid
+The near/far triangle kernel, used by `AUTO` and `TRIANGULAR_NEAR_FAR`, follows
+the RSQSim defaults `tgfDist1 = 20` and `tgfDist2 = 100`. It divides 3D centroid
 separation by the square root of the source triangle's area and selects the
 calculation as follows.
 
@@ -141,10 +145,8 @@ refining a mesh while holding the reference area fixed does not.
 `NORM_BY_COUNT`/interaction thresholds use the corresponding weighted interaction
 measure. `COUNT` remains the actual diagnostic number of interactions. The
 weighted interaction measure survives flattening, caching, and later aggregation
-layers. Both explicit Stirling strategies retain their existing unweighted statistics.
-AUTO and both triangular strategies use this same weighted pipeline for every patch. A Stirling square has
-unit reference-area weight, so an all-Stirling AUTO calculation retains the
-legacy equal-area definitions (up to floating-point summation differences).
+layers. The fixed-square Stirling strategies retain their existing unweighted statistics.
+AUTO, `STIRLING_FILL`, and both triangular strategies use area weighting.
 Weighted caches have an `Interaction Weight` CSV column;
 weighted and unweighted cache files cannot be interchanged. Geometry hashing
 remains disabled, so callers must clear/reversion caches when their inputs change.
@@ -166,8 +168,8 @@ whitespace, so indentation changes alone do not require regeneration.
 
 ### Self-stiffness cap
 
-AUTO and both triangular strategies support the same positive self-stiffness cap multiplier as
-the Stirling strategies; zero leaves CFF uncapped. For source `s` and receiver `r`, either weighted
+Every strategy supports a positive self-stiffness cap multiplier. Zero leaves CFF uncapped.
+For source `s` and receiver `r`, an area-weighted
 mode clips each physical CFF contribution to
 `+/- multiplier * abs(selfCFF[r]) * sourceArea[s] / receiverArea[r]`.
 Self-CFF is evaluated at the patch's own centroid with uniform unit slip and
@@ -178,7 +180,7 @@ normalization or aggregation.
 The area ratio compares interaction and self-CFF per unit source area, using the
 same normalization as the interaction statistics. Equal-area patches recover the
 original limit. Subdividing a source divides its cap allowance among its children,
-instead of giving each child the original full allowance. Both explicit Stirling strategies keep
+instead of giving each child the original full allowance. The fixed-square Stirling strategies keep
 the existing receiver-only cap.
 
 This does not make clipping invariant under arbitrary remeshing: receiver
@@ -194,11 +196,12 @@ Plausibility JSON records only `patchGenerationStrategy`; new files omit the old
 legacy alignment-only setting is present: `CENTER` selects `STIRLING_CENTERED`,
 and `FILL_OVERLAP` selects `STIRLING_FILL_OVERLAP`. An explicit current strategy
 wins over a legacy alignment field, independent of JSON field order. The
-short-lived `STIRLING` strategy name and removed projected `GENERIC` strategy
-are not supported.
+former name `TRIANGULAR_LAYERED` is accepted when loading and written back as
+`TRIANGULAR_NEAR_FAR`. The short-lived `STIRLING` strategy name and removed
+projected `GENERIC` strategy are not supported.
 
 Cache filenames include the configured mode and generation version. The exact
-and layered strategies use separate caches. AUTO always writes weighted statistics.
+and near/far strategies use separate caches. AUTO always writes weighted statistics.
 Bump the version of each affected strategy when changes to its builder, kernel,
 cap, or aggregation affect its results. Cache keys
 do not fingerprint patch geometry, so lookup does not require patch construction.

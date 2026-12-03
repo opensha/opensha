@@ -56,7 +56,7 @@ public class OkadaPointSourceTest {
 	}
 
 	@Test
-	public void layeredDistributionMatchesRSQSimQuadratureAndExactNearField() {
+	public void nearFarDistributionMatchesRSQSimQuadratureAndExactNearField() {
 		StiffnessPatch source = new TriangularPatch(new double[][] {
 				{ 0, 0, -5000 }, { 1120, -840, -6400 }, { 1200, 1600, -5000 }
 		}, 39);
@@ -64,7 +64,7 @@ public class OkadaPointSourceTest {
 		StiffnessPatch middle = receiver(18000, -25000, -7300);
 		StiffnessPatch far = receiver(149000, 8000, -6900);
 		var calc = new SubSectStiffnessCalculator(List.of(), 2, LAMBDA, MU, FRICTION,
-				PatchGenerationStrategy.TRIANGULAR_LAYERED, 1d);
+				PatchGenerationStrategy.TRIANGULAR_NEAR_FAR, 1d);
 		var sources = List.of(location(source));
 		var receivers = List.of(location(near), location(middle), location(far));
 		var distribution = calc.calcStiffnessDistribution(sources, receivers, null);

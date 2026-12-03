@@ -10,6 +10,8 @@ import org.opensha.commons.geo.LocationUtils;
 import org.opensha.refFaultParamDb.vo.FaultSectionPrefData;
 import org.opensha.sha.faultSurface.FaultTrace;
 import org.opensha.sha.faultSurface.StirlingGriddedSurface;
+import org.opensha.sha.simulators.stiffness.AggregatedStiffnessCalculator;
+import org.opensha.sha.simulators.stiffness.AggregatedStiffnessCalculator.AggregationMethod;
 import org.opensha.sha.simulators.stiffness.SubSectStiffnessCalculator;
 import org.opensha.sha.simulators.stiffness.SubSectStiffnessCalculator.PatchGenerationStrategy;
 import org.opensha.sha.simulators.stiffness.SubSectStiffnessCalculator.StiffnessType;
@@ -71,6 +73,86 @@ public class StirlingSubSectPatchBuilderTest {
 			assertFalse(patches.isEmpty());
 			for (var patch : patches)
 				assertTrue(Double.isFinite(patch.patch.strike));
+		}
+	}
+
+	@Test
+	public void fillUsesSameCellsAsTriangles() {
+		checkGridCells(6.8, 5.4, 45, 90, 4, 3);
+		checkGridCells(6.8, 5.4, 45, 55, 4, 3);
+		checkGridCells(0.8, 1.3, 90, 90, 1, 1);
+	}
+
+	private static void checkGridCells(double length, double width, double dip, float dipDirection,
+			int columns, int rows) {
+		var section = section(0, length);
+		double dipRadians = Math.toRadians(dip);
+		section.setAveDip(dip);
+		section.setDipDirection(dipDirection);
+		section.setAveLowerDepth(section.getOrigAveUpperDepth() + width * Math.sin(dipRadians));
+		var surface = section.getFaultSurface(2d, false, false);
+		assertEquals(columns + 1, surface.getNumCols());
+		assertEquals(rows + 1, surface.getNumRows());
+		var rectangularCalc = calculator(section, PatchGenerationStrategy.STIRLING_FILL);
+		assertTrue(rectangularCalc.isAreaWeighted());
+		var rectangles = rectangularCalc.buildPatches(section);
+		var triangles = calculator(section, PatchGenerationStrategy.TRIANGULAR).buildPatches(section);
+		assertEquals(columns * rows, rectangles.size());
+		assertEquals(2 * rectangles.size(), triangles.size());
+
+		// The true dip is measured perpendicular to strike, even when the grid columns run obliquely.
+		double expectedDip = Math.atan2(Math.sin(dipRadians), Math.cos(dipRadians)
+				* Math.sin(Math.toRadians(dipDirection)));
+		for (int r = 0; r < rows; r++) {
+			for (int c = 0; c < columns; c++) {
+				int index = r * columns + c;
+				RectangularPatch patch = (RectangularPatch) rectangles.get(index).patch;
+				double cellArea = triangles.get(2 * index).patch.area + triangles.get(2 * index + 1).patch.area;
+				assertEquals(cellArea, patch.area, cellArea * 1e-12);
+				assertNotEquals(patch.L, patch.W, 1e-7);
+				assertEquals(expectedDip, patch.dip, 0.001);
+
+				double[] expectedCenter = new double[3];
+				for (int row = r; row <= r + 1; row++) {
+					for (int col = c; col <= c + 1; col++) {
+						double[] node = StiffnessPatch.cartesian(surface.getLocation(row, col),
+								rectangularCalc.getUTMZone(), rectangularCalc.getUTMLetter());
+						for (int i = 0; i < node.length; i++)
+							expectedCenter[i] += 0.25 * node[i];
+					}
+				}
+				assertArrayEquals(expectedCenter, patch.center, 1e-8);
+			}
+		}
+	}
+
+	@Test
+	public void singlePatchSectionAddsNoSelfInteractions() {
+		var source = section(0, 0.8);
+		var receiver = section(1, 0.8);
+		source.setAveLowerDepth(6);
+		receiver.setAveLowerDepth(6);
+		FaultTrace offset = new FaultTrace("receiver");
+		offset.add(SurfaceTestFixtures.location(5, 0, 5));
+		offset.add(SurfaceTestFixtures.location(5, 0.8, 5));
+		receiver.setFaultTrace(offset);
+		var sections = List.of(source, receiver);
+		var calc = new SubSectStiffnessCalculator(sections, 2, 30000, 30000, 0.5,
+				PatchGenerationStrategy.STIRLING_CENTERED, 1);
+		assertEquals(1, calc.getPatches(source).size());
+		assertEquals(1, calc.getPatches(receiver).size());
+
+		var filter = AggregatedStiffnessCalculator.builder(StiffnessType.CFF, calc)
+				.allowSectToSelf(true).process(AggregationMethod.FLATTEN).process(AggregationMethod.NUM_POSITIVE)
+				.process(AggregationMethod.SUM).process(AggregationMethod.NORM_BY_COUNT).get();
+		double crossInteractions = filter.calc(source, receiver) + filter.calc(receiver, source);
+		assertEquals(crossInteractions / 2, filter.calc(sections, sections), 0);
+		var cache = calc.getAggregationCache(StiffnessType.CFF);
+		for (var section : sections) {
+			var self = cache.getSectAggregated(null, section, section);
+			assertEquals(0, self.get(AggregationMethod.COUNT), 0);
+			assertEquals(0, self.get(AggregationMethod.NUM_POSITIVE), 0);
+			assertTrue(Double.isNaN(self.get(AggregationMethod.MEDIAN)));
 		}
 	}
 

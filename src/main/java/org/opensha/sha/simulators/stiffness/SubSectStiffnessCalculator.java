@@ -61,9 +61,10 @@ import scratch.UCERF3.utils.U3FaultSystemIO;
  */
 public class SubSectStiffnessCalculator {
 
-	/** AUTO weights every interaction consistently, including mixtures of rectangles and triangles. */
+	/** Weight by patch area unless the selected strategy uses fixed-size square patches. */
 	public boolean isAreaWeighted() {
-		return !patchGenerationStrategy.isStirling();
+		return patchGenerationStrategy != PatchGenerationStrategy.STIRLING_FILL_OVERLAP
+				&& patchGenerationStrategy != PatchGenerationStrategy.STIRLING_CENTERED;
 	}
 
 	/** Reference equal-patch area, in square meters, used to preserve legacy SUM units. */
@@ -84,23 +85,31 @@ public class SubSectStiffnessCalculator {
 	/** Selects the patch geometry and stiffness calculation. */
 	public enum PatchGenerationStrategy {
 		/**
-		 * Stirling rectangles or layered triangles, selected separately for each supplied surface.
+		 * One rectangle per Stirling grid cell or near/far triangles, selected for each supplied surface.
 		 * Bump this version when surface discretization, either builder, or its kernel/aggregation conventions change.
 		 */
-		AUTO(16),
+		AUTO(17),
 		/** Equal-sized overlapping rectangles; rejects any non-Stirling surface. */
-		STIRLING_FILL_OVERLAP(1),
+		STIRLING_FILL_OVERLAP(1, Placement.FILL_OVERLAP),
 		/** Equal-sized centered rectangles; rejects any non-Stirling surface. */
-		STIRLING_CENTERED(1),
+		STIRLING_CENTERED(1, Placement.CENTERED),
+		/** Fit one rectangle to each Stirling grid cell. */
+		STIRLING_FILL(2, Placement.FILL),
 		/** Direct finite triangles at the requested surface spacing. */
 		TRIANGULAR(TriangularSubSectPatchBuilder.VERSION),
-		/** The same triangles, evaluated with RSQSim's distance-based point-source quadrature. */
-		TRIANGULAR_LAYERED(1);
+		/** Analytical triangles nearby and RSQSim point-source quadrature farther away. */
+		TRIANGULAR_NEAR_FAR(1);
 
 		private final int version;
+		private final Placement stirlingPlacement;
 
 		private PatchGenerationStrategy(int version) {
+			this(version, null);
+		}
+
+		private PatchGenerationStrategy(int version, Placement stirlingPlacement) {
 			this.version = version;
+			this.stirlingPlacement = stirlingPlacement;
 		}
 
 		public int getVersion() {
@@ -108,7 +117,11 @@ public class SubSectStiffnessCalculator {
 		}
 
 		private boolean isStirling() {
-			return this == STIRLING_FILL_OVERLAP || this == STIRLING_CENTERED;
+			return stirlingPlacement != null;
+		}
+
+		private boolean usesFineStirlingGrid() {
+			return stirlingPlacement == Placement.FILL_OVERLAP || stirlingPlacement == Placement.CENTERED;
 		}
 	}
 
@@ -156,7 +169,7 @@ public class SubSectStiffnessCalculator {
 	/**
 	 * 
 	 * @param subSects subsections list
-	 * @param gridSpacing nominal rectangle side length or triangular grid-cell spacing in km
+	 * @param gridSpacing nominal square-patch side length or surface grid spacing in km
 	 * @param lameLambda Lame's first parameter (lambda) in MPa
 	 * @param lameMu Lame's mu (shear modulus, mu) in MPa
 	 * @param coeffOfFriction coefficient of friction for Coulomb calculations
@@ -169,12 +182,12 @@ public class SubSectStiffnessCalculator {
 	/**
 	 * 
 	 * @param subSects subsections list
-	 * @param gridSpacing nominal rectangle side length or triangular grid-cell spacing in km
+	 * @param gridSpacing nominal square-patch side length or surface grid spacing in km
 	 * @param lameLambda Lame's first parameter (lambda) in MPa
 	 * @param lameMu Lame's mu (shear modulus, mu) in MPa
 	 * @param coeffOfFriction coefficient of friction for Coulomb calculations
 	 * @param selfStiffnessCap self-stiffness CFF cap multiplier (bounded positive or negative).
-	 * In AUTO and both triangular modes the receiver's self-CFF limit is scaled by source area / receiver area.
+	 * Area-weighted strategies scale the receiver's self-CFF limit by source area / receiver area.
 	 */
 	public SubSectStiffnessCalculator(List<? extends FaultSection> subSects, double gridSpacing,
 			double lameLambda, double lameMu, double coeffOfFriction, double selfStiffnessCap) {
@@ -251,10 +264,10 @@ public class SubSectStiffnessCalculator {
 	 * @return
 	 */
 	public List<PatchLocation> buildPatches(FaultSection sect) {
-		// Inspect AUTO surfaces at triangle spacing first. Only Stirling placement
-		// needs a finer grid to recover the legacy centers and local strikes.
-		double surfaceSpacing = patchGenerationStrategy.isStirling()
-				? gridSpacing/10d : gridSpacing;
+		// Only the fixed-square Stirling strategies interpolate centers and strikes
+		// on a finer grid. Cell-based strategies use the grid at the requested spacing.
+		double surfaceSpacing = patchGenerationStrategy.usesFineStirlingGrid()
+				? gridSpacing / 10d : gridSpacing;
 		RuptureSurface surface = sect.getFaultSurface(surfaceSpacing, false, isApplyAseisReduction());
 		Preconditions.checkState(surface instanceof EvenlyGriddedSurface,
 				"Patch generation requires EvenlyGriddedSurface; section %s supplies %s",
@@ -262,16 +275,9 @@ public class SubSectStiffnessCalculator {
 		PatchGenerationStrategy resolved = patchGenerationStrategy;
 		if (resolved == PatchGenerationStrategy.AUTO)
 			resolved = surface instanceof StirlingGriddedSurface
-					? PatchGenerationStrategy.STIRLING_FILL_OVERLAP : PatchGenerationStrategy.TRIANGULAR_LAYERED;
-		if (resolved.isStirling() && surfaceSpacing != gridSpacing/10d) {
-			surface = sect.getFaultSurface(gridSpacing/10d, false, isApplyAseisReduction());
-			Preconditions.checkState(surface instanceof StirlingGriddedSurface,
-					"Section %s changed surface type when requesting Stirling placement spacing",
-					sect.getSectionName());
-		}
+					? PatchGenerationStrategy.STIRLING_FILL : PatchGenerationStrategy.TRIANGULAR_NEAR_FAR;
 		SubSectPatchBuilder builder = resolved.isStirling()
-				? new StirlingSubSectPatchBuilder(gridSpacing, utmZone, utmChar,
-						resolved == PatchGenerationStrategy.STIRLING_CENTERED ? Placement.CENTERED : Placement.FILL_OVERLAP)
+				? new StirlingSubSectPatchBuilder(gridSpacing, utmZone, utmChar, resolved.stirlingPlacement)
 				: new TriangularSubSectPatchBuilder(utmZone, utmChar);
 		return builder.buildPatches(sect, (EvenlyGriddedSurface)surface);
 	}
@@ -354,9 +360,9 @@ public class SubSectStiffnessCalculator {
 			Preconditions.checkArgument(receiverSelfStiffness.length == receiverPatches.size(),
 			"Expected %s receiver self-stiffness values, have %s", receiverPatches.size(), receiverSelfStiffness.length);
 		double[][][] values = new double[StiffnessType.values().length][receiverPatches.size()][sourcePatches.size()];
-		boolean useLayeredTriangles = patchGenerationStrategy == PatchGenerationStrategy.AUTO
-				|| patchGenerationStrategy == PatchGenerationStrategy.TRIANGULAR_LAYERED;
-		LayeredTriangularStiffness layered = null;
+		boolean useNearFarTriangles = patchGenerationStrategy == PatchGenerationStrategy.AUTO
+				|| patchGenerationStrategy == PatchGenerationStrategy.TRIANGULAR_NEAR_FAR;
+		NearFarTriangularStiffness nearFar = null;
 
 		for (int r=0; r<receiverPatches.size(); r++) {
 			PatchLocation receiver = receiverPatches.get(r);
@@ -370,10 +376,10 @@ public class SubSectStiffnessCalculator {
 			for (int s=0; s<sourcePatches.size(); s++) {
 				PatchLocation source = sourcePatches.get(s);
 				double[] stiffness;
-				if (useLayeredTriangles && source.patch instanceof TriangularPatch triangle) {
-					if (layered == null)
-						layered = new LayeredTriangularStiffness(lameLambda, lameMu);
-					stiffness = layered.calcStiffness(triangle, receiver.patch);
+				if (useNearFarTriangles && source.patch instanceof TriangularPatch triangle) {
+					if (nearFar == null)
+						nearFar = new NearFarTriangularStiffness(lameLambda, lameMu);
+					stiffness = nearFar.calcStiffness(triangle, receiver.patch);
 				} else {
 					stiffness = StiffnessCalc.calcStiffness(lameLambda, lameMu, source.patch, receiver.patch);
 				}

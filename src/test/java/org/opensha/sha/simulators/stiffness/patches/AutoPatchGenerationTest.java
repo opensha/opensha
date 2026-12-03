@@ -59,7 +59,7 @@ public class AutoPatchGenerationTest {
 	}
 
 	@Test
-	public void omittedAndNullStrategiesDelegateToFillOverlapOrLayeredTriangles() {
+	public void omittedAndNullStrategiesDelegateToStirlingFillOrNearFarTriangles() {
 		var stirling = StirlingSubSectPatchBuilderTest.section(0, 7);
 		var interfaceOnly = SurfaceTestFixtures.section(PathologicalSurfaceFixtures.twisted());
 		for (FaultSection section : List.of(stirling, interfaceOnly, approximateSection())) {
@@ -67,8 +67,8 @@ public class AutoPatchGenerationTest {
 			var auto = new SubSectStiffnessCalculator(sections, 2, 30000, 30000, .5);
 			var nullStrategy = calculator(sections, null, 0);
 			var expected = calculator(sections, section == stirling
-					? PatchGenerationStrategy.STIRLING_FILL_OVERLAP
-					: PatchGenerationStrategy.TRIANGULAR_LAYERED, 0);
+					? PatchGenerationStrategy.STIRLING_FILL
+					: PatchGenerationStrategy.TRIANGULAR_NEAR_FAR, 0);
 			assertEquals(PatchGenerationStrategy.AUTO, auto.getPatchGenerationStrategy());
 			assertTrue(auto.isAreaWeighted());
 			assertSamePatches(expected.buildPatches(section), auto.buildPatches(section));
@@ -77,16 +77,16 @@ public class AutoPatchGenerationTest {
 	}
 
 	@Test
-	public void forcedStrategiesAreHonoredAndBothStirlingModesRejectOtherSurfaces() {
+	public void forcedStrategiesAreHonoredAndStirlingModesRejectOtherSurfaces() {
 		var stirling = StirlingSubSectPatchBuilderTest.section(0, 7);
 		var triangles = calculator(List.of(stirling), PatchGenerationStrategy.TRIANGULAR, 0);
 		for (var patch : triangles.buildPatches(stirling))
 			assertTrue(patch.patch instanceof TriangularPatch);
 		for (var strategy : new PatchGenerationStrategy[] { PatchGenerationStrategy.STIRLING_FILL_OVERLAP,
-				PatchGenerationStrategy.STIRLING_CENTERED }) {
+				PatchGenerationStrategy.STIRLING_CENTERED, PatchGenerationStrategy.STIRLING_FILL }) {
 			var sections = List.of(stirling, approximateSection());
 			var rectangles = calculator(sections, strategy, 0);
-			assertFalse(rectangles.isAreaWeighted());
+			assertEquals(strategy == PatchGenerationStrategy.STIRLING_FILL, rectangles.isAreaWeighted());
 			var error = assertThrows(IllegalStateException.class, () -> rectangles.getPatches(stirling));
 			assertTrue(error.getMessage().contains("requires StirlingGriddedSurface"));
 		}
@@ -94,7 +94,8 @@ public class AutoPatchGenerationTest {
 
 	private static boolean isStirling(PatchGenerationStrategy strategy) {
 		return strategy == PatchGenerationStrategy.STIRLING_FILL_OVERLAP
-				|| strategy == PatchGenerationStrategy.STIRLING_CENTERED;
+				|| strategy == PatchGenerationStrategy.STIRLING_CENTERED
+				|| strategy == PatchGenerationStrategy.STIRLING_FILL;
 	}
 
 	private static double aggregate(SubSectStiffnessCalculator calc, FaultSection source, FaultSection receiver,
@@ -145,14 +146,14 @@ public class AutoPatchGenerationTest {
 	}
 
 	@Test
-	public void allStirlingAutoStatisticsMatchFillOverlapDefinitions() {
+	public void allStirlingAutoStatisticsMatchExplicitFill() {
 		var receiver = StirlingSubSectPatchBuilderTest.section(1, 6.3);
 		FaultTrace shifted = new FaultTrace("offset receiver");
 		for (var loc : receiver.getFaultTrace())
 			shifted.add(new Location(loc.getLatitude(), loc.getLongitude() + .2, loc.getDepth()));
 		receiver.setFaultTrace(shifted);
 		var sections = List.of(StirlingSubSectPatchBuilderTest.section(0, 7), receiver);
-		var stirling = calculator(sections, PatchGenerationStrategy.STIRLING_FILL_OVERLAP, 1);
+		var stirling = calculator(sections, PatchGenerationStrategy.STIRLING_FILL, 1);
 		var auto = calculator(sections, PatchGenerationStrategy.AUTO, 1);
 		for (var first : new AggregationMethod[] { SUM, FLATTEN, MEDIAN, FRACT_POSITIVE }) {
 			for (var second : AggregatedStiffnessCalculator.CACHEABLE_AGG_METHODS) {
@@ -199,7 +200,8 @@ public class AutoPatchGenerationTest {
 		var names = new java.util.HashSet<String>();
 		for (var strategy : PatchGenerationStrategy.values()) {
 			var calc = calculator(List.of(section), strategy, 1);
-			assertEquals(!isStirling(strategy), calc.isAreaWeighted());
+			assertEquals(!isStirling(strategy) || strategy == PatchGenerationStrategy.STIRLING_FILL,
+					calc.isAreaWeighted());
 			String name = calc.getAggregationCache(StiffnessType.CFF).getCacheFileName();
 			assertTrue(name.contains("_gen" + strategy + "_v" + strategy.getVersion()));
 			assertFalse(name.contains("_geom"));
@@ -214,7 +216,7 @@ public class AutoPatchGenerationTest {
 	}
 
 	@Test
-	public void configurationRoundTripsStrategiesAndReadsAlignmentOnlyFiles() throws Exception {
+	public void configurationRoundTripsStrategiesAndReadsLegacyNamesAndAlignment() throws Exception {
 		var sections = List.of(StirlingSubSectPatchBuilderTest.section(0, 7));
 		var method = PlausibilityConfiguration.class.getDeclaredMethod("buildGson", List.class);
 		method.setAccessible(true);
@@ -227,6 +229,14 @@ public class AutoPatchGenerationTest {
 			assertEquals(strategy, restored.getPatchGenerationStrategy());
 			assertSame(restored, gson.fromJson(json, SubSectStiffnessCalculator.class));
 		}
+		var nearFar = gson.toJsonTree(calculator(sections, PatchGenerationStrategy.TRIANGULAR_NEAR_FAR, 1))
+				.getAsJsonObject();
+		nearFar.addProperty("patchGenerationStrategy", "TRIANGULAR_LAYERED");
+		var restoredNearFar = gson.fromJson(nearFar, SubSectStiffnessCalculator.class);
+		assertEquals(PatchGenerationStrategy.TRIANGULAR_NEAR_FAR, restoredNearFar.getPatchGenerationStrategy());
+		assertEquals("TRIANGULAR_NEAR_FAR",
+				gson.toJsonTree(restoredNearFar).getAsJsonObject().get("patchGenerationStrategy").getAsString());
+
 		var object = gson.toJsonTree(calculator(sections, PatchGenerationStrategy.AUTO, 1)).getAsJsonObject();
 		object.remove("patchGenerationStrategy");
 		assertEquals(PatchGenerationStrategy.AUTO,
@@ -288,10 +298,8 @@ public class AutoPatchGenerationTest {
 					}
 				};
 				assertFalse(calc.buildPatches(section).isEmpty());
-				assertEquals(isStirling(strategy)
-						? List.of(.2)
-						: stirling && strategy == PatchGenerationStrategy.AUTO ? List.of(2d, .2) : List.of(2d),
-						requests);
+				assertEquals(isStirling(strategy) && strategy != PatchGenerationStrategy.STIRLING_FILL
+						? List.of(.2) : List.of(2d), requests);
 			}
 		}
 	}

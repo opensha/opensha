@@ -5,8 +5,8 @@ import java.util.Arrays;
 import org.opensha.sha.simulators.stiffness.patches.StiffnessPatch;
 import org.opensha.sha.simulators.stiffness.patches.TriangularPatch;
 
-/** Centroid receiver stiffness with RSQSim's distance-based source quadrature for triangles. */
-final class LayeredTriangularStiffness {
+/** Triangle stiffness using the analytical solution nearby and RSQSim point-source quadrature farther away. */
+final class NearFarTriangularStiffness {
 	private static final double FULL_DISTANCE = 20d;
 	private static final double FULL_DISTANCE_SQ = FULL_DISTANCE * FULL_DISTANCE;
 	private static final double SIX_POINT_DISTANCE = 100d;
@@ -46,7 +46,7 @@ final class LayeredTriangularStiffness {
 	private final double[] receiverSlip = new double[3];
 
 	// A workspace belongs to one patch-pair distribution, which is evaluated on one thread.
-	LayeredTriangularStiffness(double lambda, double mu) {
+	NearFarTriangularStiffness(double lambda, double mu) {
 		this.lambda = lambda;
 		this.mu = mu;
 		pointSource = new OkadaPointSourceCalc((lambda + mu) / (lambda + 2d * mu));
