@@ -75,6 +75,7 @@ import org.opensha.sha.imr.attenRelImpl.ngaw2.NGAW2_Wrappers.Idriss_2014_Wrapper
 import org.opensha.sha.imr.attenRelImpl.nshmp.NSHMP_GMM_Wrapper;
 import org.opensha.sha.imr.mod.ModAttenuationRelationship;
 import org.opensha.sha.imr.mod.impl.stewartSiteSpecific.StewartAfshariGoulet2017NonergodicGMPE;
+import org.opensha.sha.util.TectonicRegionType;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
@@ -385,6 +386,37 @@ public enum AttenRelRef implements AttenRelSupplier {
 		public AttenuationRelationship instance(
 				ParameterChangeWarningListener listener) {
 			return new NSHMP_GMM_Wrapper.Single(NshmpGmm.PSBAH_20_GLOBAL_SLAB, getName(), getShortName(), false, null);
+		}
+		
+	},
+	
+	ATKINSON_2010_CALDERA(null, "Atkinson (2010) Caldera", "Atkinson2010-Caldera", DEVELOPMENT) {
+		
+		@Override
+		public AttenuationRelationship instance(
+				ParameterChangeWarningListener listener) {
+			return new NSHMP_GMM_Wrapper.Single(NshmpGmm.ATKINSON_10_CALDERA, getName(), getShortName(), false, null) {
+				@Override
+				public TectonicRegionType getTRT() {
+					return TectonicRegionType.VOLCANIC;
+				}
+			};
+		}
+		
+	},
+	
+	USGS_HAWAII_2021_SHALLOW(null, "USGS Hawaii 2021 Shallow", "USGS-Hawaii-2021-Shallow", DEVELOPMENT) {
+
+		@Override
+		public AttenuationRelationship instance(
+				ParameterChangeWarningListener listener) {
+			return new NSHMP_GMM_Wrapper.Single(
+					NshmpGmm.COMBINED_HAWAII_2021_SHALLOW, getName(), getShortName(), false, null) {
+				@Override
+				public TectonicRegionType getTRT() {
+					return TectonicRegionType.VOLCANIC;
+				}
+			};
 		}
 		
 	},

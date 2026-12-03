@@ -1142,7 +1142,7 @@ public abstract class NSHMP_GMM_Wrapper extends AttenuationRelationship implemen
 				otherParams.removeParameter(tectonicRegionTypeParam);
 		} else {
 			// tectonic region type
-			TectonicRegionType trt = trtForType(type);
+			TectonicRegionType trt = getTRT();
 			tectonicRegionTypeParam.setOptions(EnumSet.of(trt));
 		    tectonicRegionTypeParam.setDefaultValue(trt);
 		    tectonicRegionTypeParam.setValueAsDefault();

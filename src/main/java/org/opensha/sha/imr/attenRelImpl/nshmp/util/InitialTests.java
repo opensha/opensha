@@ -64,8 +64,10 @@ class InitialTests {
 //				NshmpGmm.COMBINED_PRVI_INTRASLAB_2025,
 //		};
 //		filter = new GroundMotionLogicTreeFilter.StringMatching(NshmpGroundMotions.EPI_LO, NshmpUsgsPrviBackbone2025.SIGMA_PRVI_ID);
+
+//		NshmpGmm[] gmms = { NshmpGmm.TOTAL_TREE_CONUS_STABLE_CRUST_2023_R2_CPA };
 		
-		NshmpGmm[] gmms = { NshmpGmm.TOTAL_TREE_CONUS_STABLE_CRUST_2023_R2_CPA };
+		NshmpGmm[] gmms = { NshmpGmm.ATKINSON_10_CALDERA, NshmpGmm.COMBINED_HAWAII_2021_SHALLOW };
 		
 //		NshmpGroundMotionModel gmm = NshmpGmm.ASK_14.instance(NshmpImt.PGA);
 //		NshmpGroundMotionModel gmm = NshmpGmm.ASK_14_BASE.instance(NshmpImt.PGA);
@@ -76,6 +78,7 @@ class InitialTests {
 				wrappers.add(new NSHMP_GMM_Wrapper.Single(gmm));
 				
 				System.out.println("GMM: "+gmm);
+				System.out.println("\tType:\t"+gmm.type());
 				Constraints constraints = gmm.constraints();
 				
 				for (Field field : Field.values()) {
@@ -96,7 +99,7 @@ class InitialTests {
 				continue;
 			}
 		}
-//		System.exit(0);
+		System.exit(0);
 		
 //		wrappers.add((NSHMP_GMM_Wrapper)AttenRelRef.USGS_NSHM23_ACTIVE.get());
 //		
