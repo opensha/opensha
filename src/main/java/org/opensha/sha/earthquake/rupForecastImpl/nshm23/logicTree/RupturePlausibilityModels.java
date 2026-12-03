@@ -11,6 +11,7 @@ import org.opensha.sha.earthquake.faultSysSolution.FaultSystemSolution;
 import org.opensha.sha.earthquake.faultSysSolution.RupSetScalingRelationship;
 import org.opensha.sha.earthquake.faultSysSolution.RuptureSets.*;
 import org.opensha.sha.faultSurface.FaultSection;
+import org.opensha.sha.simulators.stiffness.SubSectStiffnessCalculator.PatchGenerationStrategy;
 
 @DoesNotAffect(FaultSystemRupSet.SECTS_FILE_NAME)
 @Affects(FaultSystemRupSet.RUP_SECTS_FILE_NAME)
@@ -56,13 +57,13 @@ public enum RupturePlausibilityModels implements LogicTreeNode {
 	COULOMB("Coulomb", "Coulomb", 1d) {
 		@Override
 		public RupSetConfig getConfig(List<? extends FaultSection> subSects, RupSetScalingRelationship scale) {
-			return new CoulombRupSetConfig(subSects, null, scale);
+			return new CoulombRupSetConfig(subSects, null, scale, PatchGenerationStrategy.STIRLING_FILL_OVERLAP);
 		}
 	},
 	COULOMB_5km("Coulomb 5km", "Coulomb5km", 0d) {
 		@Override
 		public RupSetConfig getConfig(List<? extends FaultSection> subSects, RupSetScalingRelationship scale) {
-			CoulombRupSetConfig config = new CoulombRupSetConfig(subSects, null, scale);
+			CoulombRupSetConfig config = new CoulombRupSetConfig(subSects, null, scale, PatchGenerationStrategy.STIRLING_FILL_OVERLAP);
 			config.setMaxJumpDist(5d);;
 			return config;
 		}

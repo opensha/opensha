@@ -32,6 +32,7 @@ import org.opensha.sha.earthquake.rupForecastImpl.nshm23.logicTree.NSHM23_Scalin
 import org.opensha.sha.earthquake.faultSysSolution.ruptures.util.SectionDistanceAzimuthCalculator;
 import org.opensha.sha.earthquake.faultSysSolution.ruptures.util.UniqueRupture;
 import org.opensha.sha.faultSurface.FaultSection;
+import org.opensha.sha.simulators.stiffness.SubSectStiffnessCalculator.PatchGenerationStrategy;
 
 import com.google.common.base.Preconditions;
 import com.google.common.primitives.Ints;
@@ -936,7 +937,7 @@ public class ClusterRuptureBuilder {
 		// NSHM23
 		NSHM23_FaultModels fm = NSHM23_FaultModels.WUS_FM_v3;
 		RupSetConfig rsConfig = new RuptureSets.CoulombRupSetConfig(fm.getDefaultDeformationModel().build(fm),
-				fm.getFilePrefix(), NSHM23_ScalingRelationships.AVERAGE);
+				fm.getFilePrefix(), NSHM23_ScalingRelationships.AVERAGE, PatchGenerationStrategy.STIRLING_FILL_OVERLAP);
 //		rsConfig.setMaxJumpDist(5d);
 		// UCERF3
 //		RupSetConfig rsConfig = new RuptureSets.U3RupSetConfig(FaultModels.FM3_1, ScalingRelationships.MEAN_UCERF3);

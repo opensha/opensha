@@ -617,18 +617,19 @@ public class RuptureSets {
 		@Expose private SecondaryVariations bilateralMode = SecondaryVariations.EQUAL_LEN;
 		// if true, allow splays (using default settings)
 		@Expose	private boolean splays = false;
+		// COULOMB
+		// patch generation strategy; initialize to STIRLING_FILL_OVERLAP so that previously serialized files get the original algorithm
+		@Expose private PatchGenerationStrategy patchStrategy = PatchGenerationStrategy.STIRLING_FILL_OVERLAP;
 		// grid spacing for coulomb calculations
 		@Expose	private double stiffGridSpacing = 2d;
 		// coefficient of friction for coulomb calculations
 		@Expose	private double coeffOfFriction = 0.5;
 		@Expose private boolean connectProxyFaults = true;
 
-		public CoulombRupSetConfig(RupSetFaultModel fm, RupSetScalingRelationship scale) throws IOException {
-			this(fm.getDefaultDeformationModel().build(fm, getDefaultSubSectModel(fm), null), fm.getFilePrefix().toLowerCase(), scale);
-		}
-
-		public CoulombRupSetConfig(List<? extends FaultSection> subSects, String fmPrefix, RupSetScalingRelationship scale) {
+		public CoulombRupSetConfig(List<? extends FaultSection> subSects, String fmPrefix,
+				RupSetScalingRelationship scale, PatchGenerationStrategy patchStrategy) {
 			this.fmPrefix = fmPrefix;
+			this.patchStrategy = patchStrategy;
 			init(subSects, scale);
 		}
 
@@ -1319,7 +1320,9 @@ public class RuptureSets {
 			@Override
 			public RupSetConfig build(List<? extends FaultSection> subSects, RupSetScalingRelationship scale,
 					CommandLine cmd) {
-				CoulombRupSetConfig config = new CoulombRupSetConfig(subSects, null, scale);
+				PatchGenerationStrategy patchStrategy = cmd.hasOption("patches") ?
+						PatchGenerationStrategy.valueOf(cmd.getOptionValue("patches")) : PatchGenerationStrategy.AUTO;
+				CoulombRupSetConfig config = new CoulombRupSetConfig(subSects, null, scale, patchStrategy);
 				
 				config.setBilateral(cmd.hasOption("bilateral"));
 				if (cmd.hasOption("bilateral-variation-mode"))
@@ -1336,6 +1339,8 @@ public class RuptureSets {
 				ops.addOption(null, "bilateral", false, "Flag to enable bilateral rupture. Also see --bilateral-variation-mode.");
 				ops.addOption(null, "bilateral-variation-mode", true, "Bilateral variation mode, see figure 13 of Milner et al. (2022). Options:"
 						+FaultSysTools.enumOptions(SecondaryVariations.class));
+				ops.addOption(null, "patches", true, "Coulomb patch generation strategy; deafult is AUTO. Options: "
+						+FaultSysTools.enumOptions(PatchGenerationStrategy.class));
 			}
 		},
 		SIMPLE_AZIMUTHAL(SimpleAzimuthalRupSetConfig.class) {
