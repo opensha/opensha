@@ -1156,7 +1156,7 @@ public class GeoJSONFaultSection implements FaultSection {
 				double vertToBottom = lowerDepth - upperLoc.depth;
 				Preconditions.checkState(vertToBottom > 0, "lower depth is above upper loc? %s %s",
 						lowerDepth, upperLoc.depth);
-				double horzToBottom = vertToBottom * Math.tan(aveDipRad);
+				double horzToBottom = vertToBottom / Math.tan(aveDipRad);
 				Preconditions.checkState(horzToBottom > 0, "no horizontal offset (%s) for lower trace with dip=%s?",
 						horzToBottom, dip);
 				LocationVector dir = new LocationVector(dipDirection, horzToBottom, vertToBottom);
