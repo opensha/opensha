@@ -1098,7 +1098,7 @@ public class RuptureSets {
 			
 			// build our configuration
 			config = configBuilder.build();
-			outputName += ".zip";
+			outputName += "_patches" + stiffnessCalc.getPatchGenerationStrategy().name() + ".zip";
 			fileName = outputName;
 		}
 		
