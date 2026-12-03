@@ -49,25 +49,25 @@ import org.opensha.sha.simulators.stiffness.patches.TriangularSubSectPatchBuilde
 import scratch.UCERF3.utils.U3FaultSystemIO;
 
 /**
- * This class calculates stiffness aggregated between fault subsections. First, each subsection is divided
- * up into rectangular or triangular patches (specified via the gridSpacing parameter in km, 2 km seems to
- * be a good tradeoff between calculation accuracy and speed). Then, to calculate stiffness between
- * subsections, stiffness is calculated between each combination of patches between the two subsections.
- * An aggregate measure is then used to pick a single value from the set of all patch stiffness calculations,
- * e.g., the median or sum (see StiffnessAggregationMethod).
- * 
- * @author kevin
+ * Calculates normal, shear, and Coulomb stress changes between full fault sections or subsections.
+ * Section IDs must be unique. They can start above zero, have gaps, and appear in any order.
+ * Each section's surface is divided into rectangular or triangular patches. The calculator evaluates
+ * the stress from unit slip on each source patch at the centroid of each receiver patch.
+ * <p>
+ * Results are returned as a {@link StiffnessDistribution}. Use {@link AggregatedStiffnessCalculator}
+ * to combine patch interactions into section or rupture statistics.
  *
+ * @author kevin
  */
 public class SubSectStiffnessCalculator {
 
-	/** Weight by patch area unless the selected strategy uses fixed-size square patches. */
+	/** @return whether aggregation and self-stiffness caps account for patch area */
 	public boolean isAreaWeighted() {
 		return patchGenerationStrategy != PatchGenerationStrategy.STIRLING_FILL_OVERLAP
 				&& patchGenerationStrategy != PatchGenerationStrategy.STIRLING_CENTERED;
 	}
 
-	/** Reference equal-patch area, in square meters, used to preserve legacy SUM units. */
+	/** @return the square of the nominal grid spacing, in square meters, used to normalize patch areas */
 	public double getReferencePatchArea() { return gridSpacing*gridSpacing*1e6; }
 
 	private List<? extends FaultSection> subSects;
@@ -82,22 +82,26 @@ public class SubSectStiffnessCalculator {
 
 	private transient AggregatedStiffnessCache[] caches;
 
-	/** Selects the patch geometry and stiffness calculation. */
+	/**
+	 * Selects the patch geometry and stiffness calculation. The Stirling strategies require a
+	 * {@link StirlingGriddedSurface}.
+	 */
 	public enum PatchGenerationStrategy {
-		/**
-		 * One rectangle per Stirling grid cell or near/far triangles, selected for each supplied surface.
-		 * Bump this version when surface discretization, either builder, or its kernel/aggregation conventions change.
-		 */
+		/** Selects {@link #STIRLING_FILL} for Stirling surfaces and {@link #TRIANGULAR_NEAR_FAR} for other grids. */
+		// Update the AUTO cache version when either calculation path changes its results.
 		AUTO(17),
-		/** Equal-sized overlapping rectangles; rejects any non-Stirling surface. */
+		/** Fixed-size square patches spaced to cover the surface with overlap as needed. */
 		STIRLING_FILL_OVERLAP(1, Placement.FILL_OVERLAP),
-		/** Equal-sized centered rectangles; rejects any non-Stirling surface. */
+		/** Fixed-size square patches centered in evenly divided along-strike and down-dip intervals. */
 		STIRLING_CENTERED(1, Placement.CENTERED),
-		/** Fit one rectangle to each Stirling grid cell. */
+		/** Fits one area-preserving rectangle to each Stirling grid cell. */
 		STIRLING_FILL(2, Placement.FILL),
-		/** Direct finite triangles at the requested surface spacing. */
+		/** Splits each grid cell into triangles and uses the analytical triangle solution at all distances. */
 		TRIANGULAR(TriangularSubSectPatchBuilder.VERSION),
-		/** Analytical triangles nearby and RSQSim point-source quadrature farther away. */
+		/**
+		 * Uses the same triangle mesh as {@link #TRIANGULAR}, with analytical triangles nearby
+		 * and RSQSim point-source quadrature farther away.
+		 */
 		TRIANGULAR_NEAR_FAR(1);
 
 		private final int version;
@@ -167,11 +171,12 @@ public class SubSectStiffnessCalculator {
 	}
 
 	/**
-	 * 
-	 * @param subSects subsections list
+	 * Creates a calculator with {@link PatchGenerationStrategy#AUTO} and no self-stiffness cap.
+	 *
+	 * @param subSects full fault sections or subsections with unique section IDs
 	 * @param gridSpacing nominal square-patch side length or surface grid spacing in km
-	 * @param lameLambda Lame's first parameter (lambda) in MPa
-	 * @param lameMu Lame's mu (shear modulus, mu) in MPa
+	 * @param lameLambda Lamé's first parameter in MPa
+	 * @param lameMu shear modulus in MPa
 	 * @param coeffOfFriction coefficient of friction for Coulomb calculations
 	 */
 	public SubSectStiffnessCalculator(List<? extends FaultSection> subSects, double gridSpacing,
@@ -180,14 +185,14 @@ public class SubSectStiffnessCalculator {
 	}
 
 	/**
-	 * 
-	 * @param subSects subsections list
+	 * Creates a calculator with {@link PatchGenerationStrategy#AUTO} and the specified self-stiffness cap.
+	 *
+	 * @param subSects full fault sections or subsections with unique section IDs
 	 * @param gridSpacing nominal square-patch side length or surface grid spacing in km
-	 * @param lameLambda Lame's first parameter (lambda) in MPa
-	 * @param lameMu Lame's mu (shear modulus, mu) in MPa
+	 * @param lameLambda Lamé's first parameter in MPa
+	 * @param lameMu shear modulus in MPa
 	 * @param coeffOfFriction coefficient of friction for Coulomb calculations
-	 * @param selfStiffnessCap self-stiffness CFF cap multiplier (bounded positive or negative).
-	 * Area-weighted strategies scale the receiver's self-CFF limit by source area / receiver area.
+	 * @param selfStiffnessCap CFF cap multiplier, with zero disabling the cap
 	 */
 	public SubSectStiffnessCalculator(List<? extends FaultSection> subSects, double gridSpacing,
 			double lameLambda, double lameMu, double coeffOfFriction, double selfStiffnessCap) {
@@ -195,8 +200,15 @@ public class SubSectStiffnessCalculator {
 	}
 
 	/**
-	 * Constructs a calculator with a surface interpretation strategy. A null strategy
-	 * is equivalent to AUTO. Stirling placement is part of the strategy, and cannot change after construction.
+	 * Creates a calculator with the specified patch strategy and self-stiffness cap.
+	 *
+	 * @param subSects full fault sections or subsections with unique section IDs
+	 * @param gridSpacing nominal square-patch side length or surface grid spacing in km
+	 * @param lameLambda Lamé's first parameter in MPa
+	 * @param lameMu shear modulus in MPa
+	 * @param coeffOfFriction coefficient of friction for Coulomb calculations
+	 * @param strategy patch generation strategy, or {@code null} to use {@link PatchGenerationStrategy#AUTO}
+	 * @param selfStiffnessCap CFF cap multiplier, with zero disabling the cap. See {@link #getSelfStiffnessCap()}.
 	 */
 	public SubSectStiffnessCalculator(List<? extends FaultSection> subSects, double gridSpacing,
 			double lameLambda, double lameMu, double coeffOfFriction, PatchGenerationStrategy strategy,
@@ -249,6 +261,7 @@ public class SubSectStiffnessCalculator {
 		return idToIndexMap == null ? sect.getSectionId() : idToIndexMap.get(sect.getSectionId());
 	}
 
+	/** @return the supplied full fault sections or subsections in input order */
 	public List<? extends FaultSection> getSubSects() {
 		return subSects;
 	}
@@ -259,9 +272,10 @@ public class SubSectStiffnessCalculator {
 	}
 
 	/**
-	 * Builds patches for the given section with the current patch settings and without regard to any caching
-	 * @param sect
-	 * @return
+	 * Builds patches for the supplied section without using the calculator's patch cache.
+	 *
+	 * @param sect section whose surface will be divided into patches
+	 * @return patch geometries and their geographic locations
 	 */
 	public List<PatchLocation> buildPatches(FaultSection sect) {
 		// Only the fixed-square Stirling strategies interpolate centers and strikes
@@ -286,7 +300,7 @@ public class SubSectStiffnessCalculator {
 		return false;
 	}
 
-	/** Returns the configured strategy; AUTO may resolve differently for each section. */
+	/** @return the configured strategy, including {@link PatchGenerationStrategy#AUTO} when selected */
 	public PatchGenerationStrategy getPatchGenerationStrategy() {
 		return patchGenerationStrategy;
 	}
@@ -317,22 +331,23 @@ public class SubSectStiffnessCalculator {
 	}
 
 	/**
-	 * Calculates stiffness between the given sub sections, returning the full distribution without any caching
-	 * 
-	 * @param sourceSect
-	 * @param receiverSect
-	 * @return stiffness
+	 * Calculates the patch-to-patch stress distribution between two sections.
+	 *
+	 * @param sourceSect section that slips
+	 * @param receiverSect section where stress changes are evaluated
+	 * @return patch-to-patch stress changes in MPa
 	 */
 	public StiffnessDistribution calcStiffnessDistribution(FaultSection sourceSect, FaultSection receiverSect) {
 		return calcStiffnessDistribution(sourceSect.getSectionId(), receiverSect.getSectionId());
 	}
 
 	/**
-	 * Calculates stiffness between the given sub sections, returning the full distribution without any caching
-	 * 
-	 * @param sourceID
-	 * @param receiverID
-	 * @return stiffness distribution
+	 * Calculates the patch-to-patch stress distribution using cached patch geometry and, when the cap is
+	 * enabled, cached receiver self-stiffness.
+	 *
+	 * @param sourceID {@link FaultSection#getSectionId() section ID} of the source
+	 * @param receiverID {@link FaultSection#getSectionId() section ID} of the receiver
+	 * @return patch-to-patch stress changes in MPa
 	 */
 	public StiffnessDistribution calcStiffnessDistribution(int sourceID, int receiverID) {
 		checkInitPatches();
@@ -349,10 +364,14 @@ public class SubSectStiffnessCalculator {
 	}
 
 	/**
-	 * Evaluates physical patch stresses, optionally clipping CFF before aggregation.
-	 * A null self-stiffness array leaves stresses uncapped. Area-weighted limits
-	 * compare interaction and self-CFF per unit source area; equal-area patches
-	 * recover the original receiver-only limit. Sigma and tau are never clipped.
+	 * Calculates stress changes between the supplied patches. When receiver self-stiffness values are
+	 * supplied, applies the configured cap to CFF before aggregation.
+	 *
+	 * @param sourcePatches patches that slip
+	 * @param receiverPatches patches where stress changes are evaluated
+	 * @param receiverSelfStiffness self-CFF in MPa for each receiver patch in list order, or {@code null}
+	 *        for uncapped CFF
+	 * @return patch-to-patch stress changes in MPa
 	 */
 	public StiffnessDistribution calcStiffnessDistribution(List<PatchLocation> sourcePatches,
 			List<PatchLocation> receiverPatches, double[] receiverSelfStiffness) {
@@ -705,22 +724,21 @@ public class SubSectStiffnessCalculator {
 	}
 
 	/**
-	 * @return grid spacing used to subdivide subsections into patches for stiffness calculations (km)
+	 * @return nominal square-patch side length or surface grid spacing in km
 	 */
 	public double getGridSpacing() {
 		return gridSpacing;
 	}
 
 	/**
-	 * @return Lame lambda (first parameter) MPa
+	 * @return Lamé's first parameter in MPa
 	 */
 	public double getLameLambda() {
 		return lameLambda;
 	}
 
 	/**
-	 * Lame mu (second parameter, shear modulus) in MPa
-	 * @return
+	 * @return shear modulus in MPa
 	 */
 	public double getLameMu() {
 		return lameMu;
@@ -734,14 +752,18 @@ public class SubSectStiffnessCalculator {
 	}
 
 	/**
-	 * @return self-stiffness cap multiplier; values >0 enable clipping. Area-weighted
-	 * limits also include source area / receiver area, matching the source-area
-	 * normalization used in aggregation. Explicit Stirling strategies retain the receiver-only rule.
+	 * The CFF cap uses symmetric bounds based on the magnitude of the receiver's self-CFF.
+	 * Area-weighted strategies also scale the bounds by the ratio of source patch area to receiver patch area.
+	 *
+	 * @return cap multiplier, with zero disabling the cap in section-to-section calculations
 	 */
 	public double getSelfStiffnessCap() {
 		return selfStiffnessCap;
 	}
 
+	/**
+	 * Patch-to-patch stress values indexed by type, receiver, and source, or per-receiver statistics after aggregation.
+	 */
 	public static class StiffnessDistribution {
 		public final List<PatchLocation> sourcePatches;
 		public final List<PatchLocation> receiverPatches;
