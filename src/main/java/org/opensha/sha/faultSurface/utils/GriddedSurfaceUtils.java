@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.ListIterator;
 import java.util.function.Function;
 
+import org.apache.commons.math3.geometry.euclidean.threed.Vector3D;
 import org.apache.commons.math3.util.Precision;
 import org.opensha.commons.geo.BorderType;
 import org.opensha.commons.geo.Location;
@@ -20,6 +21,7 @@ import org.opensha.commons.geo.LocationUtils;
 import org.opensha.commons.geo.LocationVector;
 import org.opensha.commons.geo.Region;
 import org.opensha.commons.util.DataUtils.MinMaxAveTracker;
+import org.opensha.commons.util.FaultUtils;
 import org.opensha.sha.faultSurface.CompoundSurface;
 import org.opensha.sha.faultSurface.EvenlyGriddedSurface;
 import org.opensha.sha.faultSurface.FaultTrace;
@@ -40,6 +42,58 @@ public class GriddedSurfaceUtils {
 
 	/** minimum depth for Campbell model */
 	public final static double SEIS_DEPTH = 3d;
+
+	/**
+	 * Check whether a bilinear grid cell changes orientation across its corners. Inputs are the upper-left,
+	 * upper-right, lower-right, and lower-left points in the same Cartesian frame, in km.
+	 */
+	public static boolean isFoldedCell(Vector3D a, Vector3D b, Vector3D c, Vector3D d) {
+		Vector3D alongTop = b.subtract(a);
+		Vector3D alongBottom = c.subtract(d);
+		Vector3D downLeft = d.subtract(a);
+		Vector3D downRight = c.subtract(b);
+		Vector3D reference = null;
+		for (Vector3D along : new Vector3D[] {alongTop, alongBottom}) {
+			for (Vector3D down : new Vector3D[] {downLeft, downRight}) {
+				Vector3D normal = down.crossProduct(along);
+				if (normal.getNorm() < 1e-12)
+					continue;
+				if (reference == null)
+					reference = normal;
+				else if (reference.dotProduct(normal) <= 0d)
+					return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether representative physical dip is left of the surface's native edge order.
+	 * This is independent of how a compound rupture traverses the surface. Horizontal
+	 * and vertical faults retain their native directional convention. A single side
+	 * cannot describe every local hanging wall on a strongly twisted surface.
+	 */
+	public static boolean isDippingToLeft(RuptureSurface surface) {
+		double dip = surface.getAveDip();
+		if (dip <= 1e-8 || dip >= 90d-1e-6)
+			return false;
+		// Sampled edges also work for buried simple faults whose getUpperEdge()
+		// cannot return the original trace at its projected depth.
+		FaultTrace edge = surface.getEvenlyDiscritizedUpperEdge();
+		if (edge.getTraceLength() == 0d) {
+			edge = new FaultTrace(null);
+			edge.addAll(surface.getEvenlyDiscritizedLowerEdge());
+		}
+		double strike = edge.getAveStrike();
+		double dipDirection = surface.getAveDipDirection();
+		// Older simple surfaces can leave this summary unspecified even though
+		// their construction follows RHR. Retain that existing convention.
+		if (!Double.isFinite(dipDirection))
+			return false;
+		Preconditions.checkState(Double.isFinite(strike),
+				"Cannot determine physical dip side");
+		return FaultUtils.getAbsAngleDiff((strike+90d)%360d, dipDirection) > 90d;
+	}
 	
 	private static class LazyXCalculator implements Function<Location, Double> {
 		

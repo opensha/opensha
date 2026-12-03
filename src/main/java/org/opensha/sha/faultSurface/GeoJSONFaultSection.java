@@ -19,12 +19,22 @@ import org.opensha.commons.geo.json.Geometry.MultiPolygon;
 import org.opensha.commons.geo.json.Geometry.Polygon;
 import org.opensha.commons.util.FaultUtils;
 import org.opensha.refFaultParamDb.vo.FaultSectionPrefData;
+import org.opensha.sha.faultSurface.ApproxEvenlyGriddedSurface.TraceSampler;
 import org.opensha.sha.earthquake.faultSysSolution.util.SubSectionPolygonBuilder;
 import org.opensha.sha.util.TectonicRegionType;
 
 import com.google.common.base.Preconditions;
 
+/**
+ * A GeoJSON fault section. A LineString supplies the upper trace of a simple fault. A MultiLineString
+ * can supply an ordered stack from upper to lower, with any intermediate traces in depth order.
+ * Stacks with intermediate traces require depths on every coordinate. Supply each trace from
+ * the same along-strike end of the section to the other, following the parent's direction for
+ * subsections. The order of points in every supplied trace is preserved.
+ */
 public class GeoJSONFaultSection implements FaultSection {
+
+	private static final double SUMMARY_GRID_SPACING_KM = 1d;
 	
 	// required data
 	private int id;
@@ -48,11 +58,12 @@ public class GeoJSONFaultSection implements FaultSection {
 	private int subSectionIndexDownDip = -1;
 	private long dateOfLastEventMillis = Long.MIN_VALUE;
 	private int hashCode;
-	private FaultTrace lowerTrace; // if supplied, will use an approximately gridded surface
+	// Explicit traces below the upper trace, shallowest first. The last is the lower boundary.
+	private List<FaultTrace> deeperTraces = List.of();
 	
 	// helpers
 	private StirlingSurfaceCache stirlingCache;
-	// for faults with lower traces
+	// for faults with explicit or projected lower traces
 	private ApproxEvenlyGriddedSurfaceCache approxGriddedCache;
 	
 	/*
@@ -297,37 +308,11 @@ public class GeoJSONFaultSection implements FaultSection {
 		
 		checkLoadDeprecatedLowerTraceProperty();
 		
-		if (lowerTrace != null) {
-			// this checks that the lower trace is below the upper trace, and the the right hand rule is followed (if dipping).
-			// it also sets the upper/lower depths, dip, and dip direction as needed (if omitted in the GeoJSON properties).
-			validateLowerTrace(trace, lowerTrace);
-		} else if (!Double.isFinite(upperDepth)) {
-			// upper depth is missing, might be able to infer from upper fault trace
+		if (deeperTraces.isEmpty() && !Double.isFinite(upperDepth)) {
 			Preconditions.checkState(feature.geometry.isSerializeZeroDepths(),
 					"Can't infer upper depth: upper depth not specified, and fault trace did not specify depths.");
-			// compute average upper depth
-			int num = Integer.max(10, (int)trace.getTraceLength());
-			upperDepth = FaultUtils.resampleTrace(trace, num).stream().map(S -> S.depth).mapToDouble(d->d).average().getAsDouble();
-			properties.set(UPPER_DEPTH, upperDepth);
 		}
-		
-		checkPropFinite(UPPER_DEPTH, upperDepth);
-		FaultUtils.assertValidDepth(upperDepth);
-		checkPropFinite(LOW_DEPTH, lowerDepth);
-		FaultUtils.assertValidDepth(lowerDepth);
-		checkPropFinite(DIP, dip);
-		FaultUtils.assertValidDip(dip);
-		
-		if (!Double.isFinite(dipDirection)) {
-			if (lowerTrace == null) {
-				// use upper trace
-				setDipDirection((float)(trace.getAveStrike()+90d));
-			} else {
-				// calculate between traces
-				ApproxEvenlyGriddedSurface surf = getApproxGriddedSurface(1d, false);
-				setDipDirection((float)surf.getAveDipDirection());
-			}
-		}
+		validateAndComplete();
 
 		cacheCommonValues();
 		
@@ -350,7 +335,7 @@ public class GeoJSONFaultSection implements FaultSection {
 		if (lowerTraceGeom != null) {
 			System.err.println("WARNING: deprecated "+LOWER_TRACE+" property used; use a MultiLineString geometry instead");
 			properties.remove(LOWER_TRACE);
-			Preconditions.checkState(lowerTrace == null,
+			Preconditions.checkState(deeperTraces.isEmpty(),
 					"Can't have both an explicit LowerTrace and a lower trace in a MultiLineString geometry");
 			LocationList line;
 			if (lowerTraceGeom instanceof LineString) {
@@ -363,8 +348,9 @@ public class GeoJSONFaultSection implements FaultSection {
 			} else {
 				throw new IllegalStateException("Unsupported lower trace type: "+lowerTraceGeom.type);
 			}
-			lowerTrace = new FaultTrace(name);
-			lowerTrace.addAll(line);
+			FaultTrace lower = new FaultTrace(name);
+			lower.addAll(line);
+			deeperTraces = List.of(lower);
 		}
 	}
 
@@ -397,32 +383,20 @@ public class GeoJSONFaultSection implements FaultSection {
 			trace = new FaultTrace(name);
 			trace.addAll(line);
 		} else if (geometry instanceof MultiLineString) {
-			List<LocationList> lines = ((MultiLineString)geometry).lines;
-			Preconditions.checkNotNull(lines, "MultiLineString has null geometry");
+			MultiLineString multiLine = (MultiLineString)geometry;
+			List<LocationList> lines = multiLine.lines;
 			Preconditions.checkState(!lines.isEmpty(), "MultiLineString is empty");
 			Preconditions.checkState(trace == null, "Encountered a MultiLineString but already have a fault trace");
-			trace = new FaultTrace(name);
-			trace.addAll(lines.get(0));
-			if (lines.size() > 1) {
-				Preconditions.checkState(lines.size() == 2, "MultiLineString supplied; must either containe 1 trace (upper only)"
-						+ " or 2 (upper and then lower).");
-				Preconditions.checkState(geometry.isSerializeZeroDepths(),
-						"Depths must be explicitly supplied in the GeoJSON coordinates array of a lower trace");
-				// TODO: support more than 2 (listric)?
-				double avgUpperDepth = 0d;
-				for (Location loc : trace)
-					avgUpperDepth += loc.depth;
-				avgUpperDepth /= trace.size();
-				lowerTrace = new FaultTrace(name);
-				lowerTrace.addAll(lines.get(1));
-				double avgLowerDepth = 0d;
-				for (Location loc : lowerTrace)
-					avgLowerDepth += loc.depth;
-				avgLowerDepth /= lowerTrace.size();
-				Preconditions.checkState(avgLowerDepth > avgUpperDepth, "MultiLineString supplied with upper and lower traces, "
-						+ "but lower trace (depth="+(float)avgLowerDepth+") is not below upper trace (depth="+(float)avgUpperDepth
-						+"). Were depths supplied in GeoJSON (tuples)?");
+			if (lines.size() > 1)
+				Preconditions.checkState(multiLine.hasDepthsForAllCoordinates(),
+						"Every coordinate in a fault trace stack must supply a depth");
+			List<FaultTrace> traces = new ArrayList<>(lines.size());
+			for (LocationList line : lines) {
+				FaultTrace faultTrace = new FaultTrace(name);
+				faultTrace.addAll(line);
+				traces.add(faultTrace);
 			}
+			setFaultTraces(traces);
 		} else if (geometry instanceof Polygon) {
 			Region polygon = ((Polygon)geometry).asRegion();
 			Preconditions.checkNotNull(polygon, "Polygon has null geometry");
@@ -440,7 +414,8 @@ public class GeoJSONFaultSection implements FaultSection {
 			System.err.println("Skipping unexpected FaultSection geometry type: "+geometry.type);
 		}
 		
-		if (upperDepth != 0d && dip != 90d && !geometry.isSerializeZeroDepths()) {
+		if ((geometry instanceof LineString || geometry instanceof MultiLineString) && deeperTraces.isEmpty()
+				&& upperDepth != 0d && dip != 90d && !geometry.isSerializeZeroDepths()) {
 			// depths were not specified in the GeoJSON, and this is a buried dipping surface.
 			// for this case, we assume that the depth is actually the top of the surface and not the up-dip projection.
 			// if you want to override this, you can do three things:
@@ -457,54 +432,105 @@ public class GeoJSONFaultSection implements FaultSection {
 		}
 	}
 	
-	private void validateLowerTrace(FaultTrace upper, FaultTrace lower) {
-		int num = Integer.max(10, (int)Math.max(upper.getTraceLength(), lower.getTraceLength()));
-		
-		// check depth
-		FaultTrace resampledUpper = FaultUtils.resampleTrace(upper, num);
-		double upperDepth = resampledUpper.stream().map(S -> S.depth).mapToDouble(d->d).average().getAsDouble();
-		FaultTrace resampledLower = FaultUtils.resampleTrace(lower, num);
-		double lowerDepth = resampledLower.stream().map(S -> S.depth).mapToDouble(d->d).average().getAsDouble();
-		Preconditions.checkState(lowerDepth > upperDepth,
-				"Upper trace (depth=%s) must be above (less than) lower trace (depth=%s)", upperDepth, lowerDepth);
-		if (Double.isNaN(this.upperDepth)) {
-			this.upperDepth = upperDepth;
-			this.properties.set(UPPER_DEPTH, upperDepth);
+	/**
+	 * Validate a completed section and infer missing geometry summaries. Used by
+	 * loading, generated subsections, and serialization, so those paths accept the
+	 * same geometry. Upper-trace order is a parent coordinate, not an RHR promise.
+	 * Supplied finite summaries may be nominal; they need not equal surface averages.
+	 * Coordinates must be finite with nonnegative depths. At corresponding stations, adjacent
+	 * traces may have equal depths and must be ordered shallowest to deepest within roundoff tolerance.
+	 * Collapsed boundary tips are valid; zero-area surfaces are not.
+	 */
+	public void validateAndComplete() {
+		Preconditions.checkState(id >= 0, "ID must be >= 0");
+		Preconditions.checkState(!Double.isInfinite(upperDepth) && !Double.isInfinite(lowerDepth)
+				&& !Double.isInfinite(dip) && !Float.isInfinite(dipDirection), "Infinite geometry summary");
+		ApproxEvenlyGriddedSurface.validateTrace(trace, "Upper");
+		// This is also the completion point after callers have edited mutable traces.
+		approxGriddedCache = null;
+		stirlingCache = null;
+		if (!deeperTraces.isEmpty()) {
+			if (!Double.isFinite(upperDepth) || !Double.isFinite(lowerDepth)) {
+				List<FaultTrace> sampled = ApproxEvenlyGriddedSurface.resampleAndValidateTraces(getFaultTraces());
+				if (!Double.isFinite(upperDepth))
+					upperDepth = averageDepth(sampled.get(0));
+				if (!Double.isFinite(lowerDepth))
+					lowerDepth = averageDepth(sampled.get(sampled.size() - 1));
+			}
+			ApproxEvenlyGriddedSurface surface = getApproxGriddedSurface(SUMMARY_GRID_SPACING_KM, false);
+			// Also rejects a wholly collapsed surface, even when dip was supplied.
+			double geometricDip = surface.getAveDip();
+			if (!Double.isFinite(dip))
+				dip = geometricDip;
+			if (!Float.isFinite(dipDirection))
+				setDipDirection((float)surface.getAveDipDirection());
+		} else {
+			if (!Double.isFinite(upperDepth))
+				upperDepth = averageDepth(FaultUtils.resampleTrace(trace, Math.max(10, (int)Math.ceil(trace.getTraceLength()))));
+			// Simple children must inherit this direction to reconstruct the parent.
+			if (!Float.isFinite(dipDirection))
+				setDipDirection((float)(trace.getAveStrike()+90d));
 		}
-		if (Double.isNaN(this.lowerDepth)) {
-			this.lowerDepth = lowerDepth;
-			this.properties.set(UPPER_DEPTH, lowerDepth);
-		}
-		
-		ApproxEvenlyGriddedSurface surf = getApproxGriddedSurface(1d, false);
-		dip = properties.getDouble(DIP, Double.NaN);
-		if (!Double.isFinite(dip)) {
-			// calculate dip from the lower trace
-			dip = surf.getAveDip();
-			properties.set(DIP, dip);
-		}
-		
-		// check right hand rule if dipping
-		// skip the check if basically vertical
-		if (dip < 90d && (dip <= 85 || LocationUtils.horzDistanceFast(upper.first(), lower.first()) > 0.1d
-				|| LocationUtils.horzDistanceFast(upper.last(), lower.last()) > 0.1d)) {
-			double strike = upper.getAveStrike();
-			double simpleDipDir = FaultUtils.getAngleAverage(List.of(
-					LocationUtils.azimuth(upper.first(), lower.first()),
-					LocationUtils.azimuth(upper.last(), lower.last())));
-			double idealDipDir = strike + 90d;
-			while (idealDipDir > 360d)
-				idealDipDir -= 360;
-			double arDiff = FaultUtils.getAbsAngleDiff(idealDipDir, simpleDipDir);
-			Preconditions.checkState(arDiff <= 90d,
-					"Right hand rule violation: dip=%s, dipDir=%s, idealDipDir=%s, diff=%s",
-					dip, simpleDipDir, idealDipDir, arDiff);
-		}
-		
-		if (!Double.isFinite(this.dipDirection))
-			setDipDirection((float)surf.getAveDipDirection());
+		checkPropFinite(UPPER_DEPTH, upperDepth);
+		FaultUtils.assertValidDepth(upperDepth);
+		checkPropFinite(LOW_DEPTH, lowerDepth);
+		FaultUtils.assertValidDepth(lowerDepth);
+		Preconditions.checkState(lowerDepth+ApproxEvenlyGriddedSurface.TRACE_DEPTH_TOLERANCE >= upperDepth,
+				"Lower depth (%s) is above upper depth (%s)", lowerDepth, upperDepth);
+		checkPropFinite(DIP, dip);
+		FaultUtils.assertValidDip(dip);
+		if (deeperTraces.isEmpty())
+			Preconditions.checkState(dip > 0d && lowerDepth > upperDepth,
+					"A simple fault needs positive dip and depth extent; supply both traces for a horizontal surface");
+		Preconditions.checkState(Float.isFinite(dipDirection), "Nonfinite dip direction");
+		setDipDirection(dipDirection);
+		properties.set(UPPER_DEPTH, upperDepth);
+		properties.set(LOW_DEPTH, lowerDepth);
+		properties.set(DIP, dip);
 	}
-	
+
+	private static double averageDepth(FaultTrace trace) {
+		return trace.stream().mapToDouble(Location::getDepth).average().getAsDouble();
+	}
+
+	private boolean hasIntermediateTraces() {
+		return deeperTraces.size() > 1;
+	}
+
+	@Override
+	public double getOrigDownDipWidth() {
+		// Depth extent divided by sin(dip) does not measure curved columns or a horizontal surface.
+		if (hasIntermediateTraces() || (!deeperTraces.isEmpty() && dip == 0d))
+			return getApproxGriddedSurface(SUMMARY_GRID_SPACING_KM, false).getAveWidth();
+		return FaultSection.super.getOrigDownDipWidth();
+	}
+
+	@Override
+	public double getReducedDownDipWidth() {
+		double reduction = getAseismicSlipFactor();
+		if (!hasIntermediateTraces() || reduction == 0d)
+			return FaultSection.super.getReducedDownDipWidth();
+		return reduction == 1d ? 0d : getApproxGriddedSurface(SUMMARY_GRID_SPACING_KM, true).getAveWidth();
+	}
+
+	@Override
+	public double getReducedAveUpperDepth() {
+		double reduction = getAseismicSlipFactor();
+		if (!hasIntermediateTraces() || reduction == 0d)
+			return FaultSection.super.getReducedAveUpperDepth();
+		if (reduction == 1d)
+			return getApproxGriddedSurface(SUMMARY_GRID_SPACING_KM, false).getAveRupBottomDepth();
+		return getApproxGriddedSurface(SUMMARY_GRID_SPACING_KM, true).getAveRupTopDepth();
+	}
+
+	@Override
+	public double getArea(boolean creepReduced) {
+		if (!hasIntermediateTraces())
+			return FaultSection.super.getArea(creepReduced);
+		double area = getApproxGriddedSurface(SUMMARY_GRID_SPACING_KM, false).getArea() * 1e6;
+		return creepReduced ? area * (1d - getAseismicSlipFactor()) : area;
+	}
+
 	private static void checkPropNonNull(String propName, Object value) {
 		Preconditions.checkNotNull(value, "FaultSections must have the '%s' GeoJSON property", propName);
 	}
@@ -526,8 +552,7 @@ public class GeoJSONFaultSection implements FaultSection {
 		this.upperDepth = sect.getOrigAveUpperDepth();
 		this.lowerDepth = sect.getAveLowerDepth();
 		this.dipDirection = sect.getDipDirection();
-		this.trace = sect.getFaultTrace();
-		this.lowerTrace = sect.getLowerFaultTrace();
+		setFaultTraces(sect.getFaultTraces());
 		this.zonePolygon = sect.getZonePolygon();
 		if (sect instanceof GeoJSONFaultSection) {
 			this.properties = new FeatureProperties(((GeoJSONFaultSection)sect).properties);
@@ -578,7 +603,9 @@ public class GeoJSONFaultSection implements FaultSection {
 	}
 
 	public static GeoJSONFaultSection fromFaultSection(FaultSection section){
-		return new GeoJSONFaultSection(section);
+		GeoJSONFaultSection result = new GeoJSONFaultSection(section);
+		result.validateAndComplete();
+		return result;
 	}
 
 	public static GeoJSONFaultSection fromFeature(Feature feature) {
@@ -695,14 +722,15 @@ public class GeoJSONFaultSection implements FaultSection {
 	}
 	
 	public Feature toFeature() {
+		validateAndComplete();
 		Geometry geometry;
 		Preconditions.checkNotNull(trace, "Trace is null");
 		Geometry traceGeom;
-		if (lowerTrace != null)
-			traceGeom = new MultiLineString(List.of(trace, lowerTrace));
+		if (!deeperTraces.isEmpty())
+			traceGeom = new MultiLineString(getFaultTraces());
 		else
 			traceGeom = new LineString(trace);
-		if ((upperDepth != 0d && dip != 90d) || lowerTrace != null) {
+		if ((upperDepth != 0d && dip != 90d) || !deeperTraces.isEmpty()) {
 			// we need to serialize any zeroes
 			traceGeom.setSerializeZeroDepths(true);
 		}
@@ -813,10 +841,11 @@ public class GeoJSONFaultSection implements FaultSection {
 	}
 
 	public void setDipDirection(float dipDirection) {
-		while (dipDirection > 360f)
-			dipDirection -= 360f;
-		while (dipDirection < 0)
-			dipDirection += 360f;
+		Preconditions.checkArgument(!Float.isInfinite(dipDirection), "Infinite dip direction");
+		if (Float.isFinite(dipDirection)) {
+			dipDirection %= 360f;
+			if (dipDirection < 0f) dipDirection += 360f;
+		}
 		this.dipDirection = dipDirection;
 		properties.set(DIP_DIR, dipDirection);
 	}
@@ -828,7 +857,22 @@ public class GeoJSONFaultSection implements FaultSection {
 
 	@Override
 	public FaultTrace getLowerFaultTrace() {
-		return lowerTrace;
+		return deeperTraces.isEmpty() ? null : deeperTraces.get(deeperTraces.size() - 1);
+	}
+
+	@Override
+	public List<FaultTrace> getFaultTraces() {
+		if (deeperTraces.size() <= 1)
+			return FaultSection.super.getFaultTraces();
+		List<FaultTrace> traces = new ArrayList<>(deeperTraces.size() + 1);
+		traces.add(trace);
+		traces.addAll(deeperTraces);
+		return List.copyOf(traces);
+	}
+
+	private void setFaultTraces(List<FaultTrace> traces) {
+		trace = traces.get(0);
+		deeperTraces = List.copyOf(traces.subList(1, traces.size()));
 	}
 
 	@Override
@@ -905,26 +949,22 @@ public class GeoJSONFaultSection implements FaultSection {
 
 	@Override
 	public List<GeoJSONFaultSection> getSubSectionsList(double maxSubSectionLen, int startId, int minSubSections) {
-		List<FaultTrace> equalLengthSubsTrace, equalLengthLowerSubsTrace;
-		if (lowerTrace == null) {
-			// simple case
-			equalLengthSubsTrace = FaultUtils.getEqualLengthSubsectionTraces(this.trace, maxSubSectionLen, minSubSections);
-			equalLengthLowerSubsTrace = null;
+		validateAndComplete();
+		List<List<FaultTrace>> childTraces;
+		if (deeperTraces.isEmpty()) {
+			childTraces = FaultUtils.getEqualLengthSubsectionTraces(trace, maxSubSectionLen, minSubSections)
+					.stream().map(List::of).toList();
+		} else if (hasIntermediateTraces()) {
+			childTraces = splitTraceStack(maxSubSectionLen, minSubSections);
 		} else {
-			List<FaultTrace[]> traces = FaultUtils.getEqualLengthSubsectionTraces(trace, lowerTrace, maxSubSectionLen, minSubSections);
-			equalLengthSubsTrace = new ArrayList<>(traces.size());
-			equalLengthLowerSubsTrace = new ArrayList<>(traces.size());
-			for (FaultTrace[] trace : traces) {
-				Preconditions.checkState(trace.length == 2);
-				equalLengthSubsTrace.add(trace[0]);
-				equalLengthLowerSubsTrace.add(trace[1]);
-			}
+			childTraces = FaultUtils.getEqualLengthSubsectionTraces(
+					trace, getLowerFaultTrace(), maxSubSectionLen, minSubSections).stream().map(List::of).toList();
 		}
-		
-		List<GeoJSONFaultSection> subSectionList = new ArrayList<GeoJSONFaultSection>();
-		for(int i=0; i<equalLengthSubsTrace.size(); ++i) {
+
+		List<GeoJSONFaultSection> subSectionList = new ArrayList<>(childTraces.size());
+		for (int i = 0; i < childTraces.size(); i++) {
 			int myID = startId + i;
-			String myName = name+STANDARD_SUBSECTION_PREFIX+(i);
+			String myName = name + STANDARD_SUBSECTION_PREFIX + i;
 			GeoJSONFaultSection subSection = new GeoJSONFaultSection(this);
 			
 			// clear these just in case they were somehow set externally
@@ -933,7 +973,7 @@ public class GeoJSONFaultSection implements FaultSection {
 			
 			subSection.setSectionName(myName);
 			subSection.setSectionId(myID);
-			subSection.trace = equalLengthSubsTrace.get(i);
+			subSection.setFaultTraces(childTraces.get(i));
 			subSection.setParentSectionId(this.id);
 			subSection.setParentSectionName(this.name);
 			subSection.setSubSectionIndex(i);
@@ -942,26 +982,17 @@ public class GeoJSONFaultSection implements FaultSection {
 			// make sure dip direction is set from parent
 			subSection.setDipDirection(dipDirection);
 			
-			if (lowerTrace != null) {
-				FaultTrace lowerSubTrace = equalLengthLowerSubsTrace.get(i);
-//				System.out.println(myName);
-//				System.out.println("Upper trace az="+subSection.trace.getAveStrike()+": "+subSection.trace);
-//				System.out.println("Lower trace az="+lowerSubTrace.getAveStrike()+": "+lowerSubTrace);
-				// now done separately
-//				subSection.properties.set(LOWER_TRACE, new LineString(lowerSubTrace));
-				subSection.lowerTrace = lowerSubTrace;
-				// calculate new dip
-				subSection.dip = new ApproxEvenlyGriddedSurface(subSection.trace, subSection.lowerTrace,
-						subSection.trace.getTraceLength()/20d).getAveDip();
-				subSection.properties.set(DIP, subSection.dip);
-				// calculate new depth
-				int num = Integer.max(10, (int)Math.max(subSection.trace.getTraceLength(), lowerSubTrace.getTraceLength()));
-				subSection.upperDepth = FaultUtils.resampleTrace(subSection.trace, num).stream().map(S -> S.depth).mapToDouble(d->d).average().getAsDouble();
-				subSection.properties.set(UPPER_DEPTH, subSection.upperDepth);
-				subSection.lowerDepth = FaultUtils.resampleTrace(lowerSubTrace, num).stream().map(S -> S.depth).mapToDouble(d->d).average().getAsDouble();
-				subSection.properties.set(LOW_DEPTH, subSection.lowerDepth);
+			if (!deeperTraces.isEmpty()) {
+				// Explicit traces determine a child's local orientation.
+				// Simple faults above retain the parent's projection direction.
+				subSection.upperDepth = Double.NaN;
+				subSection.lowerDepth = Double.NaN;
+				subSection.dip = Double.NaN;
+				subSection.dipDirection = Float.NaN;
+				subSection.approxGriddedCache = null;
 			}
-			
+			subSection.validateAndComplete();
+
 			subSection.setZonePolygon(null);
 			
 			subSectionList.add(subSection);
@@ -972,6 +1003,33 @@ public class GeoJSONFaultSection implements FaultSection {
 		return subSectionList;
 	}
 	
+	/**
+	 * Choose the subsection count from the mean 3D trace length, then cut each trace at the same fractional stations.
+	 * These are the stations used to match columns on the parent grid.
+	 */
+	private List<List<FaultTrace>> splitTraceStack(double maxSubSectionLen, int minSubSections) {
+		Preconditions.checkArgument(maxSubSectionLen > 0d, "Maximum subsection length must be positive");
+		List<FaultTrace> traces = getFaultTraces();
+		List<TraceSampler> samplers = new ArrayList<>(traces.size());
+		double totalLength = 0d;
+		for (int i = 0; i < traces.size(); i++) {
+			TraceSampler sampler = new TraceSampler(traces.get(i), "Trace " + (i + 1));
+			samplers.add(sampler);
+			totalLength += sampler.length();
+		}
+		double meanLength = totalLength / traces.size();
+		int count = Math.max(Math.max(1, minSubSections), (int)Math.ceil(meanLength / maxSubSectionLen));
+		List<List<FaultTrace>> children = new ArrayList<>(count);
+		for (int i = 0; i < count; i++)
+			children.add(new ArrayList<>(traces.size()));
+		for (TraceSampler sampler : samplers) {
+			List<FaultTrace> pieces = sampler.split(count);
+			for (int i = 0; i < count; i++)
+				children.get(i).add(pieces.get(i));
+		}
+		return children;
+	}
+
 	static final String STANDARD_SUBSECTION_PREFIX = ", Subsection ";
 
 	@Override
@@ -1029,7 +1087,7 @@ public class GeoJSONFaultSection implements FaultSection {
 	public RuptureSurface getFaultSurface(
 			double gridSpacing, boolean preserveGridSpacingExactly,
 			boolean aseisReducesArea) {
-		if (lowerTrace != null || !isUpperTraceSameDepth())
+		if (!deeperTraces.isEmpty() || !isUpperTraceSameDepth())
 			return getApproxGriddedSurface(gridSpacing, aseisReducesArea);
 		return getStirlingGriddedSurface(gridSpacing, preserveGridSpacingExactly, aseisReducesArea);
 	}
@@ -1074,63 +1132,38 @@ public class GeoJSONFaultSection implements FaultSection {
 		return stirlingCache.getStirlingGriddedSurface(gridSpacing, preserveGridSpacingExactly, aseisReducesArea);
 	}
 	
-	/**
-	 * This returns a ApproxEvenlyGriddedSurface with the specified grid spacing, where aseismicSlipFactor
-	 * is applied as a reduction of down-dip-width (an increase of the upper seis depth).
-	 * @param gridSpacing
-	 * @return
-	 */
-	public synchronized ApproxEvenlyGriddedSurface getApproxGriddedSurface(
-			double gridSpacing,
+	/** Get the approximately gridded surface at the requested spacing, optionally trimming its aseismic area. */
+	public synchronized ApproxEvenlyGriddedSurface getApproxGriddedSurface(double gridSpacing,
 			boolean aseisReducesArea) {
 		if (approxGriddedCache == null) {
-			FaultTrace lowerTrace = this.lowerTrace;
-			if (lowerTrace == null) {
-				// no lower trace supplied, project down dip to lower depth
-				if (dip == 90d) {
-					// simple
-					lowerTrace = new FaultTrace(name);
-					for (Location loc : trace)
-						lowerTrace.add(new Location(loc.lat, loc.lon, lowerDepth));
-				} else {
-					// complicated
-					
-					/*
-					 * 	upper
-					 * 		|\
-					 * 		| \
-					 * 		|  \  h
-					 * 	y	|   \
-					 * 		|____\ lower
-					 * 		   x
-					 * 
-					 * y = lowerDepth - upperLoc.depth
-					 * tan (dip) = x / y
-					 * x = y*tan(dip)
-					 */
-					double aveDipRad = Math.toRadians(dip); // radians
-					lowerTrace = new FaultTrace(name);
-					for (Location traceLoc : trace) {
-						Location upperLoc = StirlingGriddedSurface.getTopLocation(
-								traceLoc, upperDepth, aveDipRad, dipDirection);
-						
-						// 'y' above
-						double vertToBottom = lowerDepth - upperLoc.depth;
-						Preconditions.checkState(vertToBottom > 0, "lower depth is above upper loc? %s %s", lowerDepth, upperLoc.depth);
-						double horzToBottom = vertToBottom*Math.tan(aveDipRad);
-						Preconditions.checkState(dip==90 || horzToBottom > 0, "no horizontal offset (%s) for lower trace with dip=%s?", horzToBottom, dip);
-
-						LocationVector dir = new LocationVector(dipDirection, horzToBottom, vertToBottom);
-
-						Location lowerLoc = LocationUtils.location(upperLoc, dir);
-						lowerTrace.add(lowerLoc);
-					}
-				}
-			}
-//			System.out.println("Building approx surface with traces:\nUpper: "+trace+"\nLower: "+lowerTrace);
-			approxGriddedCache = new ApproxEvenlyGriddedSurfaceCache(this, lowerTrace);
+			approxGriddedCache = deeperTraces.isEmpty()
+					? new ApproxEvenlyGriddedSurfaceCache(this, projectLowerTrace())
+					: new ApproxEvenlyGriddedSurfaceCache(this, getFaultTraces());
 		}
 		return approxGriddedCache.getApproxEvenlyGriddedSurface(gridSpacing, aseisReducesArea);
+	}
+
+	private FaultTrace projectLowerTrace() {
+		FaultTrace lower = new FaultTrace(name);
+		if (dip == 90d) {
+			for (Location loc : trace)
+				lower.add(new Location(loc.lat, loc.lon, lowerDepth));
+		} else {
+			double aveDipRad = Math.toRadians(dip);
+			for (Location traceLoc : trace) {
+				Location upperLoc = StirlingGriddedSurface.getTopLocation(
+						traceLoc, upperDepth, aveDipRad, dipDirection);
+				double vertToBottom = lowerDepth - upperLoc.depth;
+				Preconditions.checkState(vertToBottom > 0, "lower depth is above upper loc? %s %s",
+						lowerDepth, upperLoc.depth);
+				double horzToBottom = vertToBottom / Math.tan(aveDipRad);
+				Preconditions.checkState(horzToBottom > 0, "no horizontal offset (%s) for lower trace with dip=%s?",
+						horzToBottom, dip);
+				LocationVector dir = new LocationVector(dipDirection, horzToBottom, vertToBottom);
+				lower.add(LocationUtils.location(upperLoc, dir));
+			}
+		}
+		return lower;
 	}
 
 	@Override

@@ -15,7 +15,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -26,7 +25,6 @@ import org.dom4j.Document;
 import org.opensha.commons.logicTree.LogicTreeNode;
 import org.opensha.commons.util.ExceptionUtils;
 import org.opensha.commons.util.XMLUtils;
-import org.opensha.sha.earthquake.faultSysSolution.reports.plots.PlausibilityFilterPlot.RupSetPlausibilityResult;
 import org.opensha.sha.earthquake.faultSysSolution.ruptures.ClusterRupture;
 import org.opensha.sha.earthquake.faultSysSolution.ruptures.ClusterRuptureBuilder;
 import org.opensha.sha.earthquake.faultSysSolution.ruptures.downDip.RectangularDownDipGrowingStrategy;
@@ -68,9 +66,8 @@ import org.opensha.sha.simulators.stiffness.AggregatedStiffnessCache;
 import org.opensha.sha.simulators.stiffness.AggregatedStiffnessCalculator;
 import org.opensha.sha.simulators.stiffness.AggregatedStiffnessCalculator.AggregationMethod;
 import org.opensha.sha.simulators.stiffness.SubSectStiffnessCalculator;
-import org.opensha.sha.simulators.stiffness.SubSectStiffnessCalculator.PatchAlignment;
+import org.opensha.sha.simulators.stiffness.SubSectStiffnessCalculator.PatchGenerationStrategy;
 import org.opensha.sha.simulators.stiffness.SubSectStiffnessCalculator.StiffnessType;
-import org.w3c.dom.css.Rect;
 
 import com.google.common.base.Joiner;
 import com.google.common.base.Preconditions;
@@ -80,11 +77,9 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.annotations.Expose;
 
-import scratch.UCERF3.enumTreeBranches.DeformationModels;
 import scratch.UCERF3.enumTreeBranches.FaultModels;
 import scratch.UCERF3.enumTreeBranches.ScalingRelationships;
 import scratch.UCERF3.inversion.coulomb.CoulombRates;
-import scratch.UCERF3.utils.DeformationModelFetcher;
 import scratch.UCERF3.utils.U3FaultSystemIO;
 
 public class RuptureSets {
@@ -622,18 +617,18 @@ public class RuptureSets {
 		@Expose private SecondaryVariations bilateralMode = SecondaryVariations.EQUAL_LEN;
 		// if true, allow splays (using default settings)
 		@Expose	private boolean splays = false;
+		// COULOMB
+		@Expose private PatchGenerationStrategy patchStrategy;
 		// grid spacing for coulomb calculations
 		@Expose	private double stiffGridSpacing = 2d;
 		// coefficient of friction for coulomb calculations
 		@Expose	private double coeffOfFriction = 0.5;
 		@Expose private boolean connectProxyFaults = true;
 
-		public CoulombRupSetConfig(RupSetFaultModel fm, RupSetScalingRelationship scale) throws IOException {
-			this(fm.getDefaultDeformationModel().build(fm, getDefaultSubSectModel(fm), null), fm.getFilePrefix().toLowerCase(), scale);
-		}
-
-		public CoulombRupSetConfig(List<? extends FaultSection> subSects, String fmPrefix, RupSetScalingRelationship scale) {
+		public CoulombRupSetConfig(List<? extends FaultSection> subSects, String fmPrefix,
+				RupSetScalingRelationship scale, PatchGenerationStrategy patchStrategy) {
 			this.fmPrefix = fmPrefix;
+			this.patchStrategy = patchStrategy == null ? PatchGenerationStrategy.AUTO : patchStrategy;
 			init(subSects, scale);
 		}
 
@@ -820,7 +815,7 @@ public class RuptureSets {
 		public SubSectStiffnessCalculator getStiffnessCalc() {
 			if (stiffnessCalc == null) {
 				stiffnessCalc = new SubSectStiffnessCalculator(
-						subSects, stiffGridSpacing, 3e4, 3e4, coeffOfFriction, PatchAlignment.FILL_OVERLAP, 1d);
+						subSects, stiffGridSpacing, 3e4, 3e4, coeffOfFriction, patchStrategy, 1d);
 				stiffnessCache = stiffnessCalc.getAggregationCache(StiffnessType.CFF);
 			}
 			return stiffnessCalc;
@@ -1103,7 +1098,7 @@ public class RuptureSets {
 			
 			// build our configuration
 			config = configBuilder.build();
-			outputName += ".zip";
+			outputName += "_patches" + stiffnessCalc.getPatchGenerationStrategy().name() + ".zip";
 			fileName = outputName;
 		}
 		
@@ -1291,6 +1286,9 @@ public class RuptureSets {
 		Gson gson = buildGson();
 		
 		RupSetConfig config = gson.fromJson(jsonReader, clazz);
+		// Legacy files did not record a patch strategy.
+		if (config instanceof CoulombRupSetConfig coulomb && coulomb.patchStrategy == null)
+			coulomb.patchStrategy = PatchGenerationStrategy.STIRLING_FILL_OVERLAP;
 		config.init(subSects, scale);
 		return config;
 	}
@@ -1324,7 +1322,9 @@ public class RuptureSets {
 			@Override
 			public RupSetConfig build(List<? extends FaultSection> subSects, RupSetScalingRelationship scale,
 					CommandLine cmd) {
-				CoulombRupSetConfig config = new CoulombRupSetConfig(subSects, null, scale);
+				PatchGenerationStrategy patchStrategy = cmd.hasOption("patches") ?
+						PatchGenerationStrategy.valueOf(cmd.getOptionValue("patches")) : PatchGenerationStrategy.AUTO;
+				CoulombRupSetConfig config = new CoulombRupSetConfig(subSects, null, scale, patchStrategy);
 				
 				config.setBilateral(cmd.hasOption("bilateral"));
 				if (cmd.hasOption("bilateral-variation-mode"))
@@ -1341,6 +1341,8 @@ public class RuptureSets {
 				ops.addOption(null, "bilateral", false, "Flag to enable bilateral rupture. Also see --bilateral-variation-mode.");
 				ops.addOption(null, "bilateral-variation-mode", true, "Bilateral variation mode, see figure 13 of Milner et al. (2022). Options:"
 						+FaultSysTools.enumOptions(SecondaryVariations.class));
+				ops.addOption(null, "patches", true, "Coulomb patch generation strategy (default AUTO). Options "
+						+ FaultSysTools.enumOptions(PatchGenerationStrategy.class));
 			}
 		},
 		SIMPLE_AZIMUTHAL(SimpleAzimuthalRupSetConfig.class) {
