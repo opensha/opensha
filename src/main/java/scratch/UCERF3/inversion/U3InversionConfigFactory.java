@@ -64,6 +64,7 @@ import org.opensha.sha.faultSurface.FaultSection;
 import org.opensha.sha.faultSurface.GeoJSONFaultSection;
 import org.opensha.sha.magdist.IncrementalMagFreqDist;
 import org.opensha.sha.magdist.SummedMagFreqDist;
+import org.opensha.sha.simulators.stiffness.SubSectStiffnessCalculator.PatchGenerationStrategy;
 
 import com.google.common.base.Preconditions;
 
@@ -557,8 +558,9 @@ public class U3InversionConfigFactory implements InversionConfigurationFactory {
 			if (rupSet != null)
 				return rupSet;
 			// need to build one
-			RuptureSets.CoulombRupSetConfig rsConfig = new RuptureSets.CoulombRupSetConfig(fm,
-					branch.requireValue(ScalingRelationships.class));
+			RuptureSets.CoulombRupSetConfig rsConfig = new RuptureSets.CoulombRupSetConfig(
+					fm.getDefaultDeformationModel().build(fm, RuptureSets.getDefaultSubSectModel(fm), null), fm.getFilePrefix().toLowerCase(),
+					branch.requireValue(ScalingRelationships.class), PatchGenerationStrategy.STIRLING_FILL_OVERLAP);
 			rupSet = rsConfig.build(threads);
 			// cache it
 			rupSetCache.put(fm, rupSet);
@@ -582,8 +584,9 @@ public class U3InversionConfigFactory implements InversionConfigurationFactory {
 			if (rupSet != null)
 				return rupSet;
 			// need to build one
-			RuptureSets.CoulombRupSetConfig rsConfig = new RuptureSets.CoulombRupSetConfig(fm,
-					branch.requireValue(ScalingRelationships.class));
+			RuptureSets.CoulombRupSetConfig rsConfig = new RuptureSets.CoulombRupSetConfig(
+					fm.getDefaultDeformationModel().build(fm, RuptureSets.getDefaultSubSectModel(fm), null), fm.getFilePrefix().toLowerCase(),
+					branch.requireValue(ScalingRelationships.class), PatchGenerationStrategy.STIRLING_FILL_OVERLAP);
 			rsConfig.setBilateral(true);
 			rupSet = rsConfig.build(threads);
 			// cache it
@@ -620,8 +623,9 @@ public class U3InversionConfigFactory implements InversionConfigurationFactory {
 					@Override
 					public PlausibilityConfiguration call() throws Exception {
 						FaultModels fm = branch.requireValue(FaultModels.class);
-						RuptureSets.CoulombRupSetConfig rsConfig = new RuptureSets.CoulombRupSetConfig(fm,
-								branch.requireValue(ScalingRelationships.class));
+						RuptureSets.CoulombRupSetConfig rsConfig = new RuptureSets.CoulombRupSetConfig(
+								fm.getDefaultDeformationModel().build(fm, RuptureSets.getDefaultSubSectModel(fm), null), fm.getFilePrefix().toLowerCase(),
+								branch.requireValue(ScalingRelationships.class), PatchGenerationStrategy.STIRLING_FILL_OVERLAP);
 						rsConfig.setBilateral(bilateral);
 						return rsConfig.getPlausibilityConfig();
 					}

@@ -720,7 +720,9 @@ public class FeatureProperties extends LinkedHashMap<String, Object> {
 		} else if (value instanceof Location) {
 			Geometry.serializeLoc(out, (Location)value, Geometry.DEPTH_SERIALIZATION_DEFAULT, false);
 		} else if (value instanceof Color) {
-			out.value("#"+Integer.toHexString(((Color)value).getRGB()).substring(2));
+			// Set the discarded alpha byte so that leading zeroes in the RGB value are retained.
+			int opaqueRGB = ((Color)value).getRGB() | 0xff000000;
+			out.value("#" + Integer.toHexString(opaqueRGB).substring(2));
 		} else if (value instanceof XY_DataSet) {
 			xyAdapter.write(out, (XY_DataSet)value);
 		} else if (value instanceof SiteDataValueList<?>) {
