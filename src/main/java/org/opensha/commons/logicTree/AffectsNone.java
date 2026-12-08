@@ -8,8 +8,8 @@ import java.lang.annotation.Target;
 import org.opensha.commons.logicTree.LogicTreeLevel.EnumBackedLevel;
 
 /**
- * Tagging interface for use with {@link LogicTreeNode} instances, to specify that a node affects all properties
- * and files.
+ * Tagging interface for use with {@link LogicTreeNode} instances, to specify that a node doesn't affect any properties
+ * or files.
  * <p>
  * For {@link EnumBackedLevel} instances, this annotation should be added to the enum class. For other
  * instances, this annotation should be added to the {@link LogicTreeNode} class returned by
