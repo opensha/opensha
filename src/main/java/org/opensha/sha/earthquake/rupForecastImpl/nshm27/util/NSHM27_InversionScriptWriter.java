@@ -34,6 +34,7 @@ public class NSHM27_InversionScriptWriter {
 	public static AttenRelRef GMM_ACTIVE = AttenRelRef.USGS_NSHM27_TEMP_ACTIVE;
 	public static AttenRelRef GMM_INTERFACE = AttenRelRef.USGS_NSHM27_TEMP_INTERFACE;
 	public static AttenRelRef GMM_SLAB = AttenRelRef.USGS_NSHM27_TEMP_SLAB;
+	public static AttenRelRef GMM_VOLCANIC = GMM_ACTIVE;
 	
 	private static Options buildOptions() {
 		Options ops = new Options();

@@ -29,6 +29,8 @@ public final class NSHM27_SeismicityDataFiles {
 
 	public static final String RATE_DATASET = "2026_10_19-gamma";
 	public static final String PDF_DATASET = "2026_10_10-gamma";
+	
+	public static final String VOLCANIC_DATASET = "2026_12_04-volcanic";
 
 	private static final Pattern ADAPTIVE_SUFFIX = Pattern.compile(".*_adn\\d+\\.csv");
 
@@ -258,5 +260,22 @@ public final class NSHM27_SeismicityDataFiles {
 			Files.copy(source.toPath(), destination.toPath(), StandardCopyOption.COPY_ATTRIBUTES);
 			System.out.println("Copied "+source+" -> "+destination);
 		}
+	}
+	
+	public static File locateVolcanicPDF(NSHM27_SeismicityRegions seisReg) {
+		File dir = new File(NSHM27_InvConfigFactory.locateDataDirectory(),
+				"spatial_seis_pdfs/"+seisReg.name().toLowerCase(Locale.US));
+		File pdfFile = new File(dir, VOLCANIC_DATASET+".csv");
+		Preconditions.checkState(pdfFile.exists(), "Volcanic PDF doesn't exist: %s", pdfFile.getAbsolutePath());
+		return pdfFile;
+	}
+	
+	public static File locateVolcanicRates(NSHM27_SeismicityRegions seisReg) {
+		File dir = new File(NSHM27_InvConfigFactory.locateDataDirectory(),
+				"seis_rate_samples/"+seisReg.name().toLowerCase(Locale.US));
+		Preconditions.checkState(dir.isDirectory(), "Dataset directory does not exist: %s", dir);
+		File rateFile = new File(dir, VOLCANIC_DATASET+".txt");
+		Preconditions.checkState(rateFile.exists(), "Volcanic rates doesn't exist: %s", rateFile.getAbsolutePath());
+		return rateFile;
 	}
 }

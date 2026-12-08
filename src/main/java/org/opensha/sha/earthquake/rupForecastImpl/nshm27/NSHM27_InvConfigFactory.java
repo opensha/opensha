@@ -35,6 +35,7 @@ import org.opensha.sha.earthquake.faultSysSolution.inversion.sa.params.Generatio
 import org.opensha.sha.earthquake.faultSysSolution.inversion.sa.params.NonnegativityConstraintType;
 import org.opensha.sha.earthquake.faultSysSolution.modules.AveSlipModule;
 import org.opensha.sha.earthquake.faultSysSolution.modules.ClusterRuptures;
+import org.opensha.sha.earthquake.faultSysSolution.modules.GridSourceList;
 import org.opensha.sha.earthquake.faultSysSolution.modules.GridSourceProvider;
 import org.opensha.sha.earthquake.faultSysSolution.modules.RuptureSubSetMappings;
 import org.opensha.sha.earthquake.faultSysSolution.modules.SectSlipRates;
@@ -73,6 +74,7 @@ import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.NSHM27_Interf
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.NSHM27_InterfaceSeismicityMomentReduction;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.NSHM27_ModelRegimeNode;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.NSHM27_SeisRateModel;
+import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.NSHM27_VolcanicSeisRateModel;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.util.NSHM27_RegionLoader.NSHM27_SeismicityRegions;
 import org.opensha.sha.faultSurface.FaultSection;
 import org.opensha.sha.faultSurface.GeoJSONFaultSection;
@@ -734,7 +736,13 @@ ExclusionaryInversionConfigurationFactory {
 		case SUBDUCTION_SLAB:
 			yield NSHM27_GridSourceBuilder.buildIntraslabGridSourceList(fullBranch, seisReg);
 		case ACTIVE_SHALLOW:
-			yield NSHM27_GridSourceBuilder.buildCrustalGridSourceProv(sol, fullBranch, seisReg);
+			GridSourceList crustal = NSHM27_GridSourceBuilder.buildCrustalGridSourceProv(sol, fullBranch, seisReg);
+			if (fullBranch.hasValue(NSHM27_VolcanicSeisRateModel.class)) {
+				// volcanic is handled as part of the crustal logic tree
+				GridSourceList volcanic = NSHM27_GridSourceBuilder.buildVolcanicGridSourceList(fullBranch, seisReg);
+				yield GridSourceList.combine(crustal, volcanic);
+			}
+			yield crustal;
 		default:
 			throw new IllegalArgumentException("Unexpected TRT: "+trt);
 		};

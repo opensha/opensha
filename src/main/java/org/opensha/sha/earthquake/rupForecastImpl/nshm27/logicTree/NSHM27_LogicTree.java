@@ -212,6 +212,14 @@ public class NSHM27_LogicTree {
 					levels.add(new MaxMagOffFaultBranchNode.DistributionSamplingLevel(mMaxName, mMaxShortName, trt, CRUSTAL_MMAX_OFF_DIST));
 				else
 					levels.add(new MaxMagOffFaultBranchNode.FixedValueLevel(mMaxName, mMaxShortName, trt, CRUSTAL_MMAX_OFF_SINGLE_DEFAULT));
+				if (seisReg == NSHM27_SeismicityRegions.AMSAM) {
+					// add Volcanic, which we include on the crustal logic tree
+					if (sampled)
+						levels.add(new NSHM27_VolcanicSeisRateModel.Samples(seisReg));
+					else
+						levels.add(LogicTreeLevel.forEnum(NSHM27_VolcanicSeisRateModel.Branches.class,
+								"Volcanic rate model branch", "VolcanicRateBranch"));
+				}
 			} else if (trt == TectonicRegionType.SUBDUCTION_SLAB) {
 				if (sampled)
 					levels.add(new MaxMagOffFaultBranchNode.DistributionSamplingLevel(mMaxName, mMaxShortName, trt, INTRASLAB_MMAX_OFF_DIST));
@@ -259,6 +267,8 @@ public class NSHM27_LogicTree {
 			branch.setValue(NSHM27_SeisRateModelBranch.PREFFERRED);
 		branch.setValue(NSHM27_DeclusteringAlgorithms.AVERAGE);
 		branch.setValue(NSHM27_SeisSmoothingAlgorithms.AVERAGE);
+		if (branch.getLevelTypeIndex(NSHM27_VolcanicSeisRateModel.Branches.class) >= 0)
+			branch.setValue(NSHM27_VolcanicSeisRateModel.Branches.PREFFERRED);
 		
 		// set any fixed values, e.g., b and mmax when not sampled
 		for (int i=0; i<levels.size(); i++) {

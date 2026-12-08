@@ -17,7 +17,10 @@ import java.util.function.Function;
 import org.apache.commons.math3.stat.StatUtils;
 import org.apache.commons.numbers.core.Precision;
 import org.opensha.commons.calc.magScalingRelations.MagAreaRelationship;
+import org.opensha.commons.calc.magScalingRelations.magScalingRelImpl.WC1994_MagLengthRelationship;
 import org.opensha.commons.data.CSVFile;
+import org.opensha.commons.data.WeightedList;
+import org.opensha.commons.data.WeightedValue;
 import org.opensha.commons.data.function.EvenlyDiscretizedFunc;
 import org.opensha.commons.data.function.HistogramFunction;
 import org.opensha.commons.data.xyz.GriddedGeoDataSet;
@@ -47,7 +50,9 @@ import org.opensha.sha.earthquake.faultSysSolution.modules.ModelRegion;
 import org.opensha.sha.earthquake.faultSysSolution.modules.GridSourceList.FiniteRuptureConverter;
 import org.opensha.sha.earthquake.faultSysSolution.modules.GridSourceList.GriddedRupture;
 import org.opensha.sha.earthquake.faultSysSolution.modules.GridSourceList.GriddedRuptureProperties;
+import org.opensha.sha.earthquake.faultSysSolution.modules.GridSourceList.GriddedRupturePropertiesBuilder;
 import org.opensha.sha.earthquake.faultSysSolution.modules.GridSourceList.GriddedRupturePropertiesCache;
+import org.opensha.sha.earthquake.faultSysSolution.modules.GridSourceProvider;
 import org.opensha.sha.earthquake.faultSysSolution.modules.MFDGridSourceProvider;
 import org.opensha.sha.earthquake.faultSysSolution.util.FaultSysTools;
 import org.opensha.sha.earthquake.faultSysSolution.util.MaxMagOffFaultBranchNode;
@@ -70,6 +75,7 @@ import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.NSHM27_Interf
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.NSHM27_LogicTree;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.NSHM27_SeisRateModel;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.NSHM27_SeisSmoothingAlgorithms;
+import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.NSHM27_VolcanicSeisRateModel;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.util.InterfaceGridAssociations;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.util.NSHM27_SeisPDF_Loader;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.util.NSHM27_RegionLoader.NSHM27_SeismicityRegions;
@@ -91,6 +97,10 @@ public class NSHM27_GridSourceBuilder {
 	// so that we can track them later and in nshmp-haz
 	public static final int GNMI_SLAB_ASSOC_ID = 9300;
 	public static final int AMSAM_SLAB_ASSOC_ID = 9800;
+	
+	// for volcanic sources, assign these IDs as associated sections (even though there aren't sections with these IDs)
+	// so that we can track them later and in nshmp-haz
+	public static final int AMSAM_VOLCANIC_ASSOC_ID = 9900;
 	
 	public static final double OVERALL_MMIN = 2.55;
 
@@ -115,10 +125,43 @@ public class NSHM27_GridSourceBuilder {
 	
 	public static boolean RATE_BALANCE_CRUSTAL_GRIDDED = true;
 	
-	// all FM v1 faults are normal
-	public static final double CRUSTAL_FRACT_SS = 0.5d;
-	public static final double CRUSTAL_FRACT_REV = 0d; // TODO
-	public static final double CRUSTAL_FRACT_NORM = 0.5d;
+	/*
+	 * These are calculated from the focal mechanisms available in the gamma model catalogs and classified as P_Crustal>0.
+	 * Counts are weighted by their P_Crustal, and use the nearest mechanism. See NSHM27_CatalogEventClassifier for details
+	 * or to re-calculate based on updated catalogs.
+	 */
+	public static final WeightedList<FocalMech> CRUSTAL_MECHS_AMSAM = WeightedList.of(
+			new WeightedValue<>(FocalMech.STRIKE_SLIP, 0.80),
+			new WeightedValue<>(FocalMech.REVERSE, 0.10),
+			new WeightedValue<>(FocalMech.NORMAL, 0.10));
+	public static final WeightedList<FocalMech> CRUSTAL_MECHS_GNMI = WeightedList.of(
+			new WeightedValue<>(FocalMech.STRIKE_SLIP, 0.12),
+			new WeightedValue<>(FocalMech.REVERSE, 0.10),
+			new WeightedValue<>(FocalMech.NORMAL, 0.78));
+	
+	/*
+	 * These values come from 2 sources. First, 4 of the 1995 Vailulu'u swarm events were identified as vertical-P
+	 * compensated-linear-vector-dipole (CLVD) earthquakes by Shuler et al. (2013; https://doi.org/10.1029/2012JB009721;
+	 * see section 4.4 and Figure 9). Their companion paper (Shuler et al., 2013; https://doi.org/10.1002/jgrb.50131)
+	 * interpreted such events as dip-slip motion on curved normal faults, although they did not focus specifically on
+	 * the 1995 Vailulu'u events.
+	 * 
+	 * Second, Lin & Okubo (2016; https://doi.org/10.1002/2016JB013042) prepared a high quality focal mechanism catalog
+	 * for Hawaii, primarily consisting of small earthquakes. Their Table 3 lists the following proportions of
+	 * seismicity for the 2 caldera zones:
+	 * 
+	 * Kīlauea caldera:		37/32/31 (SS/R/N)
+	 * Mauna Loa caldera:	38/42/20 (SS/R/N)
+	 * Approx Average:		37.5/37/25.5 (SS/R/N)
+	 * 
+	 * So the Hawaii analog is approximately equal reverse and SS, and little less normal. The 1995 Samoa (Vailulu'u)
+	 * vertical-P CLVD observation is interpreted as normal, and that sequence is the basis of the rate model. Giving
+	 * 50/50 weight to each yields 18.75/18.5/62.75, which we round to 20/20/60.
+	 */
+	public static final WeightedList<FocalMech> VOLCANIC_MECHS_AMSAM = WeightedList.of(
+			new WeightedValue<>(FocalMech.STRIKE_SLIP, 0.20),
+			new WeightedValue<>(FocalMech.REVERSE, 0.20),
+			new WeightedValue<>(FocalMech.NORMAL, 0.60));
 	
 	public static boolean ADJUST_CRUSTAL_DEPTHS_TO_BATHYMETRY = true;
 	
@@ -652,6 +695,7 @@ public class NSHM27_GridSourceBuilder {
 		GriddedGeoDataSet bathymetry = SLAB_FININTE_GEOMETRY && ADJUST_CRUSTAL_DEPTHS_TO_BATHYMETRY ? loadBathymetry(seisRegion) : null;
 		
 		int rupCount = 0;
+		GriddedRupturePropertiesCache propsCache = new GriddedRupturePropertiesCache();
 		for (int gridIndex=0; gridIndex<gridReg.getNodeCount(); gridIndex++) {
 			List<GriddedRupture> ruptureList = new ArrayList<>();
 			ruptureLists.add(ruptureList);
@@ -691,8 +735,8 @@ public class NSHM27_GridSourceBuilder {
 							length = 0d;
 						}
 						
-						GriddedRuptureProperties props = new GriddedRuptureProperties(mag, rake, dip, strike, null,
-								upper, lower, length, Double.NaN, Double.NaN, TectonicRegionType.SUBDUCTION_SLAB);
+						GriddedRuptureProperties props = propsCache.getCached(new GriddedRuptureProperties(mag, rake, dip, strike, null,
+								upper, lower, length, Double.NaN, Double.NaN, TectonicRegionType.SUBDUCTION_SLAB));
 						ruptureList.add(new GriddedRupture(gridIndex, gridLoc, props, rate, assocIDarray, assocFractArray));
 						rupCount++;
 					}
@@ -729,7 +773,11 @@ public class NSHM27_GridSourceBuilder {
 		GriddedRegion gridReg = pdf.getRegion();
 
 		// focal mechanisms
-//		System.err.println("WARNING: DON'T YET HAVE FOCAL MECHS!");
+		WeightedList<FocalMech> mechs = seisReg == NSHM27_SeismicityRegions.AMSAM ? CRUSTAL_MECHS_AMSAM : CRUSTAL_MECHS_GNMI;
+		Preconditions.checkState(mechs.isNormalized());
+		double fractSS = mechs.getWeight(FocalMech.STRIKE_SLIP);
+		double fractRev = mechs.getWeight(FocalMech.REVERSE);
+		double fractNorm = mechs.getWeight(FocalMech.NORMAL);
 		double[] fractStrikeSlip = new double[gridReg.getNodeCount()];
 		double[] fractReverse = new double[gridReg.getNodeCount()];
 		double[] fractNormal = new double[gridReg.getNodeCount()];
@@ -740,9 +788,9 @@ public class NSHM27_GridSourceBuilder {
 		double m5Rate = totalGR.getCumRate(totalGR.getClosestXIndex(5.05));
 		for (int i=0; i<fractStrikeSlip.length; i++) {
 			// these moment fractions from the crustal DM
-			fractStrikeSlip[i] = CRUSTAL_FRACT_SS;
-			fractReverse[i] = CRUSTAL_FRACT_REV;
-			fractNormal[i] = CRUSTAL_FRACT_NORM;
+			fractStrikeSlip[i] = fractSS;
+			fractReverse[i] = fractRev;
+			fractNormal[i] = fractNorm;
 			pdfVals[i] = pdf.get(i);
 			if (MIN_RATE_THRESHOLD > 0d && pdfVals[i]*m5Rate < MIN_RATE_THRESHOLD) {
 				numFilteredOut++;
@@ -875,14 +923,6 @@ public class NSHM27_GridSourceBuilder {
 		
 	}
 	
-	public static GridSourceList buildCombinedGridSourceProv(GridSourceList interfaceProv,
-			GridSourceList intraslabProv, GridSourceList crustalProv) {
-		Preconditions.checkState(interfaceProv.getGriddedRegion().equals(intraslabProv.getGriddedRegion()));
-		Preconditions.checkState(interfaceProv.getGriddedRegion().equals(crustalProv.getGriddedRegion()));
-		
-		return GridSourceList.combine(interfaceProv, intraslabProv, crustalProv);
-	}
-	
 	private static class BathymetryModFiniteRupConverter implements FiniteRuptureConverter {
 		
 		private GriddedGeoDataSet bathymetry;
@@ -927,6 +967,130 @@ public class NSHM27_GridSourceBuilder {
 		
 	}
 	
+	public static GridSourceList buildVolcanicGridSourceList(LogicTreeBranch<?> fullBranch, NSHM27_SeismicityRegions seisRegion) throws IOException {
+		System.out.println("Building volcanic GridSourceList for "+seisRegion);
+		Preconditions.checkState(seisRegion == NSHM27_SeismicityRegions.AMSAM, "Volcanic only for AmSam");
+		
+		IncrementalMagFreqDist refMFD = FaultSysTools.initEmptyMFD(OVERALL_MMIN, NSHM27_VolcanicSeisRateModel.M_MAX+0.1);
+		NSHM27_VolcanicSeisRateModel rateModel = fullBranch.requireValue(NSHM27_VolcanicSeisRateModel.class);
+		IncrementalMagFreqDist mfd = rateModel.build(seisRegion, refMFD);
+		
+		GriddedGeoDataSet pdf = NSHM27_SeisPDF_Loader.loadVolcanic(seisRegion);
+		
+		Preconditions.checkState(Precision.equals(pdf.getSumZ(), 1d, 1e-10));
+		GriddedRegion gridReg = pdf.getRegion();
+		
+		int assocID = AMSAM_VOLCANIC_ASSOC_ID;
+		final int[] assocIDarray = {assocID};
+		final double[] assocFractArray = {1d};
+		GriddedRupturePropertiesCache propsCache = new GriddedRupturePropertiesCache();
+		
+		GriddedGeoDataSet bathymetry = loadBathymetry(seisRegion);
+		Preconditions.checkState(gridReg.equalsRegion(bathymetry.getRegion()));
+		
+		WeightedList<FocalMech> mechs = VOLCANIC_MECHS_AMSAM;
+		Preconditions.checkState(mechs.isNormalized());
+		
+		// center of the volcanic events, relative to bathymetry
+		double relDepth = 10d;
+		double maxDDW = 10;
+		WC1994_MagLengthRelationship wc94 = new WC1994_MagLengthRelationship();
+		
+		double[] pdfVals = new double[pdf.size()];
+		int numFilteredOut = 0;
+		double weightFilteredOut = 0;
+		double totalRate = mfd.calcSumOfY_Vals();
+		for (int i=0; i<pdfVals.length; i++) {
+			pdfVals[i] = pdf.get(i);
+			if (MIN_RATE_THRESHOLD > 0d && pdfVals[i]*totalRate < MIN_RATE_THRESHOLD) {
+				numFilteredOut++;
+				weightFilteredOut += pdfVals[i];
+				pdfVals[i] = 0d;
+			}
+		}
+		if (numFilteredOut > 0) {
+			System.out.println("Filtered out "+numFilteredOut+"/"+pdf.size()+" volcanic locations (fract="
+					+weightFilteredOut+") with rates < "+MIN_RATE_THRESHOLD);
+			double scalar = 1d/(1d-weightFilteredOut);
+			for (int i=0; i<pdfVals.length; i++)
+				pdfVals[i] *= scalar;
+		}
+		
+		List<List<GriddedRupture>> ruptureLists = new ArrayList<>(pdf.size());
+		int rupCount = 0;
+		int nodeCount = 0;
+		double sumRate = 0d;
+		for (int n=0; n<pdf.size(); n++) {
+			List<GriddedRupture> rupList = null;
+			if (pdfVals[n] > 0d) {
+				nodeCount++;
+				Location loc = pdf.getLocation(n);
+				rupList = new ArrayList<>();
+				for (int m=0; m<mfd.size(); m++) {
+					double magRate = mfd.getY(m);
+					if (magRate > 0d) {
+						double mag = mfd.getX(m);
+						for (WeightedValue<FocalMech> mech : mechs) {
+							double rake = mech.value.rake();
+							double dip = mech.value.dip();
+							
+							double bathyDepth = Precision.round(bathymetry.get(n), 0);
+							double length = wc94.getMedianLength(mag);
+							// square up to max DDW (should never hit that for mag's we'll encounter)
+							double ddw = Math.min(length, maxDDW);
+							// vertical component of the width
+							double vertW = Math.sin(Math.toRadians(dip)) * ddw;
+							// put the middle of the rupture at the relative depth to local bathymetry
+							// except if the finite surface would extend above that, in which case push it down further
+							double hypoDepth = bathyDepth + Math.max(relDepth, 0.5*vertW);
+							double upper = hypoDepth - 0.5*vertW;
+							double lower = hypoDepth + 0.5*vertW;
+							
+							GriddedRuptureProperties props = propsCache.getCached(new GriddedRupturePropertiesBuilder()
+									.magnitude(mag)
+									.strike(Double.NaN)
+									.dip(dip)
+									.rake(rake)
+									.length(length)
+									.hypocentralDepth(hypoDepth)
+									.lowerDepth(lower).upperDepth(upper)
+									.tectonicRegionType(TectonicRegionType.VOLCANIC)
+									.build());
+							double rupRate = magRate * pdfVals[n] * mech.weight;
+							sumRate += rupRate;
+							rupCount++;
+							rupList.add(new GriddedRupture(n, loc, props, rupRate, assocIDarray, assocFractArray));
+						}
+					}
+				}
+			}
+			ruptureLists.add(rupList);
+		}
+		Preconditions.checkState(Precision.equals(sumRate, totalRate, 1e-10));
+		
+		System.out.println("Built "+rupCount+" volcanic ruptures on "+nodeCount+"/"+pdf.size()+" nodes");
+		
+		return new GridSourceList.Precomputed(pdf.getRegion(), TectonicRegionType.VOLCANIC, ruptureLists);
+	}
+	
+	public static GridSourceList buildCombinedGridSourceProv(GridSourceList interfaceProv,
+			GridSourceList intraslabProv, GridSourceList crustalProv) {
+		return buildCombinedGridSourceProv(interfaceProv, intraslabProv, crustalProv, null);
+	}
+	
+	public static GridSourceList buildCombinedGridSourceProv(GridSourceList interfaceProv,
+			GridSourceList intraslabProv, GridSourceList crustalProv, GridSourceList volcanicProv) {
+		Preconditions.checkState(interfaceProv.getGriddedRegion().equals(intraslabProv.getGriddedRegion()));
+		Preconditions.checkState(interfaceProv.getGriddedRegion().equals(crustalProv.getGriddedRegion()));
+		
+		if (volcanicProv == null) {
+			return GridSourceList.combine(interfaceProv, intraslabProv, crustalProv);
+		} else {
+			Preconditions.checkState(interfaceProv.getGriddedRegion().equals(volcanicProv.getGriddedRegion()));
+			return GridSourceList.combine(interfaceProv, intraslabProv, crustalProv, volcanicProv);
+		}
+	}
+	
 	public static void main(String[] args) throws IOException {
 //		plotInterfaceDepthStrikeData(NSHM27_SeismicityRegions.AMSAM, new File("/tmp"));
 //		plotInterfaceDepthStrikeData(NSHM27_SeismicityRegions.GNMI, new File("/tmp"));
@@ -943,7 +1107,7 @@ public class NSHM27_GridSourceBuilder {
 //				"2026_03_20-nshm26-gnmi-AVERAGE_LogA_C4p2_Middle_Average_AVERAGE_AVERAGE/solution.zip"));
 		
 		FaultSystemSolution interfaceSol = FaultSystemSolution.load(new File(invDir,
-				"2026_04_02-nshm27-AMSAM-2000samples-lhs-gridded/results_AMSAM_V1_SUBDUCTION_INTERFACE_branch_averaged.zip"));
+				"2026_11_06-nshm27-AMSAM-8192samples-sobol_scrambled/results_AMSAM_V1_SUBDUCTION_INTERFACE_branch_averaged.zip"));
 		NSHM27_SeismicityRegions seisReg = NSHM27_SeismicityRegions.AMSAM;
 		FaultSystemSolution crustalSol = null;
 		
@@ -992,7 +1156,18 @@ public class NSHM27_GridSourceBuilder {
 			crustalRupCount += crustalProv.getRuptures(TectonicRegionType.ACTIVE_SHALLOW, l).size();
 		System.out.println("Built "+crustalRupCount+" crustal ruptures for "+seisReg);
 		
-		GridSourceList combProv = buildCombinedGridSourceProv(interfaceProv, intraslabProv, crustalProv);
+		GridSourceList combProv;
+		if (seisReg == NSHM27_SeismicityRegions.AMSAM) {
+			GridSourceList volcanicProv = buildVolcanicGridSourceList(branch, seisReg);
+			long volcanicRupCount = 0;
+			for (int l=0; l<volcanicProv.getNumLocations(); l++)
+				volcanicRupCount += volcanicProv.getRuptures(TectonicRegionType.VOLCANIC, l).size();
+			System.out.println("Built "+volcanicRupCount+" volcanic ruptures for "+seisReg);
+			combProv = buildCombinedGridSourceProv(interfaceProv, intraslabProv, crustalProv, volcanicProv);
+		} else {
+			combProv = buildCombinedGridSourceProv(interfaceProv, intraslabProv, crustalProv);
+		}
+		
 		interfaceSol.setGridSourceProvider(combProv);
 		
 		fm.attachDefaultModules(interfaceSol.getRupSet());

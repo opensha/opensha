@@ -167,6 +167,57 @@ public class NSHM27_SeisPDF_Loader {
 		return xyz;
 	}
 	
+	public static GriddedGeoDataSet loadVolcanic(NSHM27_SeismicityRegions region) throws IOException {
+		return loadVolcanic(region, NSHM27_SeismicityDataFiles.locateVolcanicPDF(region));
+	}
+	
+	public static GriddedGeoDataSet loadVolcanic(NSHM27_SeismicityRegions region, File file) throws IOException {
+		GriddedRegion gridReg = NSHM27_GridSourceBuilder.initGridReg(region);
+		GriddedGeoDataSet xyz = new GriddedGeoDataSet(gridReg, false);
+		double sum = 0d;
+		int numMapped = 0;
+		
+		List<Location> mappedLocs = new ArrayList<>();
+		List<Location> unmappedLocs = new ArrayList<>();
+		
+		int numRows = 0;
+		try (CSVReader csv = new CSVReader(new FileInputStream(file))) {
+			Row row;
+			while ((row = csv.read()) != null) {
+				numRows++;
+				double lon = row.getDouble(0);
+				if (lon < 0)
+					lon += 360d;
+				double lat = row.getDouble(1);
+				double val = row.getDouble(2);
+				sum += val;
+				Location loc = new Location(lat, lon);
+				int gridIndex = gridReg.indexForLocation(loc);
+				if (gridIndex >= 0) {
+					numMapped++;
+					Preconditions.checkState(xyz.get(gridIndex) == 0d);
+					xyz.set(gridIndex, val);
+					mappedLocs.add(loc);
+				} else if (val > 0) {
+					unmappedLocs.add(loc);
+					if (PRINT_ALL_UNMAPPED_GRIDS || (unmappedLocs.size() == 1 && PRINT_FIRST_UNMAPPED_GRIDS))
+						System.out.println("Unmapped: "+loc+" = "+val);
+				}
+			}
+		}
+		double sumMapped = xyz.getSumZ();
+		System.out.println("totWeight="+(float)sum+";\tmappedWeight="+(float)sumMapped+"; mapping results:");
+		System.out.println("\t"+numMapped+"/"+numRows+" ("
+				+pDF.format((double)numMapped/(double)numRows)+") of locations from input CSV mapped");
+		System.out.println("\t"+numMapped+"/"+gridReg.getNodeCount()+" ("
+				+pDF.format((double)numMapped/(double)gridReg.getNodeCount())+") of gridded region mapped");
+		Preconditions.checkState(Precision.equals(sumMapped, 1d, 0.01),
+				"PDF (%s) doesn't sum to 1 when mapped to region: sum=%s, sumMapped=%s", file, (float)sum, (float)sumMapped);
+		xyz.scale(1d/sumMapped);
+		
+		return xyz;
+	}
+	
 	public static EvenlyDiscretizedFunc DEPTH_DISCR_3D = new EvenlyDiscretizedFunc(10d, 600d, 60);
 	
 	public static GriddedGeoDepthValueDataSet load3D(NSHM27_SeismicityRegions region,
@@ -330,12 +381,13 @@ public class NSHM27_SeisPDF_Loader {
 	}
 
 	public static void main(String[] args) throws IOException {
-		TectonicRegionType[] trts = {TectonicRegionType.ACTIVE_SHALLOW, TectonicRegionType.SUBDUCTION_SLAB, TectonicRegionType.SUBDUCTION_INTERFACE};
+		TectonicRegionType[] trts = {TectonicRegionType.ACTIVE_SHALLOW, TectonicRegionType.SUBDUCTION_SLAB,
+				TectonicRegionType.SUBDUCTION_INTERFACE, TectonicRegionType.VOLCANIC};
 		
 //		TectonicRegionType[] trts = {TectonicRegionType.SUBDUCTION_SLAB};
 		
-		NSHM27_SeismicityRegions region = NSHM27_SeismicityRegions.GNMI;
-//		NSHM27_SeismicityRegions region = NSHM27_SeismicityRegions.AMSAM;
+//		NSHM27_SeismicityRegions region = NSHM27_SeismicityRegions.GNMI;
+		NSHM27_SeismicityRegions region = NSHM27_SeismicityRegions.AMSAM;
 		File plotDir = new File("/tmp/pdf_plots");
 		Preconditions.checkArgument(plotDir.exists() || plotDir.mkdir());
 		
@@ -358,6 +410,15 @@ public class NSHM27_SeisPDF_Loader {
 		
 		for (TectonicRegionType trt : trts) {
 			String trtName = NSHM27_RegionLoader.getNameForTRT(trt);
+			if (trt == TectonicRegionType.VOLCANIC) {
+				if (region != NSHM27_SeismicityRegions.AMSAM)
+					continue;
+				String plotPrefix = region.name()+"_"+trt.name();
+				GriddedGeoDataSet pdf = loadVolcanic(region);
+				mapMaker.plotXYZData(pdf, pdfCPT, trtName+" PDF");
+				mapMaker.plot(plotDir, plotPrefix, " ");
+				continue;
+			} 
 			for (NSHM27_DeclusteringAlgorithms decluster : declusters) {
 				for (NSHM27_SeisSmoothingAlgorithms smooth : smooths) {
 					String plotPrefix = region.name()+"_"+decluster.name()+"_"+smooth.name()+"_"+trt.name();

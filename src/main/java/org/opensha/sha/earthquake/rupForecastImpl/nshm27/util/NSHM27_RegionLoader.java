@@ -130,6 +130,8 @@ public class NSHM27_RegionLoader {
 			yield "Interface";
 		case SUBDUCTION_SLAB:
 			yield "Intraslab";
+		case VOLCANIC:
+			yield "Volcanic";
 		default:
 			throw new IllegalStateException("Unexpected TRT: "+trt);
 		};
