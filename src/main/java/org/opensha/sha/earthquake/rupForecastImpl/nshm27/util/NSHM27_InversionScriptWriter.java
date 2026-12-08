@@ -25,6 +25,7 @@ import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.NSHM27_LogicT
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.util.NSHM27_RegionLoader.NSHM27_MapRegions;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.util.NSHM27_RegionLoader.NSHM27_SeismicityRegions;
 import org.opensha.sha.imr.AttenRelRef;
+import org.opensha.sha.util.TectonicRegionType;
 
 public class NSHM27_InversionScriptWriter {
 	
@@ -189,9 +190,10 @@ public class NSHM27_InversionScriptWriter {
 				.backgroundOption(IncludeBackgroundOption.INCLUDE)
 				.region(hazardRegion)
 				.sigmaTruncation(3d)
-				.gmpe(GMM_ACTIVE)
-				.gmpe(GMM_INTERFACE)
-				.gmpe(GMM_SLAB)
+				.gmpe(TectonicRegionType.ACTIVE_SHALLOW, GMM_ACTIVE)
+				.gmpe(TectonicRegionType.SUBDUCTION_INTERFACE, GMM_INTERFACE)
+				.gmpe(TectonicRegionType.SUBDUCTION_SLAB, GMM_SLAB)
+				.gmpe(TectonicRegionType.VOLCANIC, GMM_VOLCANIC)
 				.sites(hazardSites)
 				// now allow cmd overrides
 				.forCMD(cmd)

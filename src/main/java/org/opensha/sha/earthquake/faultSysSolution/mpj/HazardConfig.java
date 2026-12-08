@@ -4,7 +4,10 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 import org.apache.commons.cli.CommandLine;
 import org.apache.commons.cli.Options;
@@ -12,9 +15,11 @@ import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.opensha.commons.data.Site;
 import org.opensha.commons.geo.GriddedRegion;
 import org.opensha.commons.geo.json.Feature;
+import org.opensha.sha.earthquake.faultSysSolution.util.FaultSysHazardCalcSettings;
 import org.opensha.sha.earthquake.faultSysSolution.util.FaultSysTools;
 import org.opensha.sha.earthquake.param.IncludeBackgroundOption;
 import org.opensha.sha.imr.AttenRelRef;
+import org.opensha.sha.util.TectonicRegionType;
 
 import com.google.common.base.Preconditions;
 
@@ -22,6 +27,7 @@ public final class HazardConfig {
 
 	private final IncludeBackgroundOption backgroundOption;
 	private final List<AttenRelRef> gmpes;
+	private final Map<TectonicRegionType, AttenRelRef> trtGmpes;
 	private final GriddedRegion region;
 	private final Double gridSpacing;
 	private final List<Site> sites;
@@ -39,6 +45,7 @@ public final class HazardConfig {
 	private HazardConfig(Builder builder) {
 		this.backgroundOption = builder.backgroundOption;
 		this.gmpes = List.copyOf(builder.gmpes);
+		this.trtGmpes = Collections.unmodifiableMap(new EnumMap<>(builder.trtGmpes));
 		this.region = builder.region;
 		this.gridSpacing = builder.gridSpacing;
 		this.sites = List.copyOf(builder.sites);
@@ -64,6 +71,10 @@ public final class HazardConfig {
 
 	public List<AttenRelRef> gmpes() {
 		return gmpes;
+	}
+
+	public Map<TectonicRegionType, AttenRelRef> trtGmpes() {
+		return trtGmpes;
 	}
 
 	public GriddedRegion region() {
@@ -124,6 +135,8 @@ public final class HazardConfig {
 		ops.addOption(null, "hazard-gridded-region", true, "Path to gridded region GeoJSON file");
 		ops.addOption(null, "hazard-grid-spacing", true, "Hazard grid spacing");
 		ops.addOption(null, "gmpe", true, "GMPE reference names, can supply multiple times. If supplied, any previously set GMPEs will be removed.");
+		ops.addOption(null, "trt-gmpe", true, "Explicit TRT-to-GMPE mapping <TRT>:<GMM>. Repeat for each TRT. "
+				+ "Replaces all previously set GMPEs and cannot be combined with --gmpe.");
 		ops.addOption(null, "vs30", true, "Hazard Vs30 override.");
 		ops.addOption(null, "sigma-trunc", true,
 				"Hazard sigma truncation override; supply 'null' to disable it.");
@@ -144,6 +157,7 @@ public final class HazardConfig {
 	public static final class Builder {
 		private IncludeBackgroundOption backgroundOption = IncludeBackgroundOption.EXCLUDE;
 		private final List<AttenRelRef> gmpes = new ArrayList<>();
+		private final EnumMap<TectonicRegionType, AttenRelRef> trtGmpes = new EnumMap<>(TectonicRegionType.class);
 		private GriddedRegion region;
 		private Double gridSpacing;
 		private final List<Site> sites = new ArrayList<>();
@@ -159,6 +173,8 @@ public final class HazardConfig {
 		private Double minutesPerBranch;
 		
 		public Builder forCMD(CommandLine cmd) {
+			Preconditions.checkArgument(!(cmd.hasOption("gmpe") && cmd.hasOption("trt-gmpe")),
+					"cannot supply both --gmpe and --trt-gmpe");
 			Preconditions.checkArgument(!(cmd.hasOption("hazard-time-same-as-inversion")
 					&& cmd.hasOption("hazard-minutes-per-branch")),
 					"cannot supply both --hazard-time-same-as-inversion and --hazard-minutes-per-branch");
@@ -175,9 +191,14 @@ public final class HazardConfig {
 				gridSpacing = Double.parseDouble(cmd.getOptionValue("hazard-grid-spacing"));
 			if (cmd.hasOption("gmpe")) {
 				gmpes.clear();
+				trtGmpes.clear();
 				for (String name : cmd.getOptionValues("gmpe")) {
 					gmpe(AttenRelRef.valueOf(name));
 				}
+			} else if (cmd.hasOption("trt-gmpe")) {
+				gmpes.clear();
+				trtGmpes.clear();
+				trtGmpes.putAll(FaultSysHazardCalcSettings.parseTRTGMMs(cmd.getOptionValues("trt-gmpe")));
 			}
 			if (cmd.hasOption("vs30"))
 				vs30 = Double.parseDouble(cmd.getOptionValue("vs30"));
@@ -228,6 +249,11 @@ public final class HazardConfig {
 		public Builder gmpes(Collection<AttenRelRef> gmpes) {
 			if (gmpes != null)
 				this.gmpes.addAll(gmpes);
+			return this;
+		}
+
+		public Builder gmpe(TectonicRegionType trt, AttenRelRef gmpe) {
+			trtGmpes.put(Preconditions.checkNotNull(trt), Preconditions.checkNotNull(gmpe));
 			return this;
 		}
 
@@ -308,6 +334,8 @@ public final class HazardConfig {
 		}
 
 		public HazardConfig build() {
+			Preconditions.checkArgument(gmpes.isEmpty() || trtGmpes.isEmpty(),
+					"cannot configure both unqualified and TRT-specific GMPEs");
 			Preconditions.checkArgument(minutesPerBranch == null
 					|| (Double.isFinite(minutesPerBranch) && minutesPerBranch > 0d),
 					"minutesPerBranch must be finite and > 0");

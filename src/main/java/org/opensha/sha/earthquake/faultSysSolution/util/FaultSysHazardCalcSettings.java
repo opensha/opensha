@@ -206,19 +206,10 @@ public class FaultSysHazardCalcSettings {
 					ret.put(TectonicRegionType.ACTIVE_SHALLOW, gmpeRef);
 				}
 			}
+		} else if (cmd.hasOption("trt-gmpe")) {
+			ret.putAll(parseTRTGMMs(cmd.getOptionValues("trt-gmpe")));
 		} else {
 			ret.putAll(FaultSysHazardCalcSettings.getDefaultGMMs());
-			if (cmd.hasOption("trt-gmpe")) {
-				for (String val : cmd.getOptionValues("gmmRefs")) {
-					Preconditions.checkState(val.contains(":"), "Expected <trt>:<gmm>, can't parse argument: %s", val);
-					int index = val.indexOf(":");
-					String trtName = val.substring(0, index);
-					TectonicRegionType trt = TectonicRegionType.valueOf(trtName);
-					String gmmName = val.substring(index+1);
-					AttenRelRef gmm = AttenRelRef.valueOf(gmmName);
-					ret.put(trt, gmm);
-				}
-			}
 		}
 		
 		Map<String, Object> parameterOverrides = FaultSysHazardCalcSettings.getGMM_ParamOverrides(cmd);
@@ -232,6 +223,19 @@ public class FaultSysHazardCalcSettings {
 		}
 		
 		return ret;
+	}
+
+	public static Map<TectonicRegionType, AttenRelRef> parseTRTGMMs(String... values) {
+		Map<TectonicRegionType, AttenRelRef> gmpes = new EnumMap<>(TectonicRegionType.class);
+		for (String value : values) {
+			int separator = value.indexOf(':');
+			Preconditions.checkArgument(separator > 0 && separator < value.length() - 1,
+					"Expected <TRT>:<GMM>, can't parse argument: %s", value);
+			TectonicRegionType trt = TectonicRegionType.valueOf(value.substring(0, separator));
+			AttenRelRef gmpe = AttenRelRef.valueOf(value.substring(separator + 1));
+			gmpes.put(trt, gmpe);
+		}
+		return gmpes;
 	}
 
 	public static Map<String, Object> getGMM_ParamOverrides(CommandLine cmd) {
@@ -513,8 +517,9 @@ public class FaultSysHazardCalcSettings {
 		ops.addOption("gm", "gmpe", true, "Sets a single GMPE that will be used for all TectonicRegionTypes. If this is supplied "
 				+ "multiple times, then each gmpe must have a TectonicRegionTypeParameter that will be used to determine the GMPE "
 				+ "for each TRT. Note that this will be overriden if the Logic Tree supplies GMPE choices. Default is TectonicRegionType-specific.");
-		ops.addOption(null, "trt-gmpe", true, "Sets the GMPE for the given TectonicRegionType in the format: <TRT>:<GMM>. "
-				+ "For example: ACTIVE_SHALLOW:ASK_2014. Note that this will be overriden if the Logic Tree supplies GMPE choices.");
+		ops.addOption(null, "trt-gmpe", true, "Explicit TRT-to-GMPE mapping <TRT>:<GMM>, e.g., ACTIVE_SHALLOW:ASK_2014. "
+				+ "Repeat for each TRT. Replaces the default mappings and cannot be combined with --gmpe. "
+				+ "Logic-tree GMPE choices override this map.");
 		ops.addOption("p", "periods", true, "Calculation period(s). Mutliple can be comma separated");
 		ops.addOption("md", "max-distance", true, "Maximum source-site distance in km. Default is TectonicRegionType-specific.");
 		ops.addOption(null, "include-trts", true, "Include only sources from the supplied tectonic region types. "

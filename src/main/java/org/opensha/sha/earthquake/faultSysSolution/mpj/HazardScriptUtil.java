@@ -2,11 +2,13 @@ package org.opensha.sha.earthquake.faultSysSolution.mpj;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Map;
 
 import org.opensha.commons.geo.json.Feature;
 import org.opensha.commons.logicTree.LogicTree;
 import org.opensha.commons.logicTree.LogicTreeNode;
 import org.opensha.sha.imr.AttenRelRef;
+import org.opensha.sha.util.TectonicRegionType;
 
 import com.google.common.base.Preconditions;
 
@@ -57,6 +59,8 @@ final class HazardScriptUtil {
 	static void appendSharedArgs(StringBuilder args, HazardConfig hazard, boolean includeSupersampling) {
 		for (AttenRelRef gmpe : hazard.gmpes())
 			appendArg(args, "--gmpe", gmpe.name());
+		for (Map.Entry<TectonicRegionType, AttenRelRef> entry : hazard.trtGmpes().entrySet())
+			appendArg(args, "--trt-gmpe", entry.getKey().name()+":"+entry.getValue().name());
 		if (hazard.periods() != null && hazard.periods().length > 0) {
 			StringBuilder periods = new StringBuilder();
 			for (int i=0; i<hazard.periods().length; i++) {
