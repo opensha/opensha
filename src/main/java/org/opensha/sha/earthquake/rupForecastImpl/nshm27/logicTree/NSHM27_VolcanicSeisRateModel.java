@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -228,7 +229,7 @@ public interface NSHM27_VolcanicSeisRateModel extends LogicTreeNode.FixedWeightN
 	LogicTreeLevel.FractileSamplingLevel<Double, Sample> {
 		
 		private NSHM27_SeismicityRegions seisReg;
-		private double[] rateSamples;
+		private double[] sortedRates;
 		
 		@SuppressWarnings("unused") // deserialization
 		private Samples(String name, String shortName) {
@@ -236,29 +237,36 @@ public interface NSHM27_VolcanicSeisRateModel extends LogicTreeNode.FixedWeightN
 		}
 
 		public Samples(NSHM27_SeismicityRegions seisReg) {
-			super("Volcanic seismicity rate model samples", "VolcanicRateSamples", "Sample ", "Sample", "Sample");
+			super("Volcanic seismicity rate samples (events/year)", "VolcanicRateSamples", "Sample ", "Sample", "Sample");
 			this.seisReg = seisReg;
 		}
 		
-		private double getValueAtFractile(double fractile) {
-			if (rateSamples == null) {
-				synchronized (this) {
-					if (rateSamples == null) {
-						try {
-							rateSamples = loadRates(seisReg);
-						} catch (IOException e) {
-							throw ExceptionUtils.asRuntimeException(e);
-						}
-					}
+		private synchronized double[] getSortedRates() {
+			if (sortedRates == null) {
+				try {
+					double[] rates = loadRates(seisReg);
+					Preconditions.checkState(rates.length > 0, "No volcanic rate samples for %s", seisReg);
+					Arrays.sort(rates);
+					Preconditions.checkState(rates[0] >= 0d && Double.isFinite(rates[rates.length - 1]),
+							"Invalid volcanic rate samples for %s", seisReg);
+					sortedRates = rates;
+				} catch (IOException e) {
+					throw ExceptionUtils.asRuntimeException(e);
 				}
 			}
-			return StatUtils.percentile(rateSamples, fractile*100d);
+			return sortedRates;
+		}
+
+		private static double getRateAtFractile(double[] rates, double fractile) {
+			// Give each supplied draw an equal interval, including the maximum at fractile 1.
+			int index = Math.min((int) (fractile * rates.length), rates.length - 1);
+			return rates[index];
 		}
 
 		@Override
-		public Sample build(Double value, double weight, String name, String shortName,
+		public Sample build(Double rate, double weight, String name, String shortName,
 				String filePrefix) {
-			return new Sample(seisReg, getValueAtFractile(value), weight, name, shortName, filePrefix);
+			return new Sample(seisReg, rate, weight, name, shortName, filePrefix);
 		}
 
 		@Override
@@ -285,7 +293,19 @@ public interface NSHM27_VolcanicSeisRateModel extends LogicTreeNode.FixedWeightN
 
 		@Override
 		public double getFractile(Double value) {
-			return value;
+			double[] rates = getSortedRates();
+			int index = Arrays.binarySearch(rates, value);
+			if (index < 0)
+				return (-index - 1d) / rates.length;
+
+			// Use the midpoint of the sampling interval, including all draws tied at this rate.
+			int first = index;
+			while (first > 0 && rates[first - 1] == value)
+				first--;
+			int last = index;
+			while (last < rates.length - 1 && rates[last + 1] == value)
+				last++;
+			return 0.5d * (first + (last + 1d)) / rates.length;
 		}
 		
 		@Override
@@ -296,55 +316,26 @@ public interface NSHM27_VolcanicSeisRateModel extends LogicTreeNode.FixedWeightN
 		@Override
 		public BinnedSamplesLevel toBinnedLevel(int numBins) {
 			Preconditions.checkState(numBins > 0);
-			List<Double> binEdges = new ArrayList<>(numBins+1);
-			List<String> names = new ArrayList<>(numBins);
-			List<String> shortNames = new ArrayList<>(numBins);
-			
 			DecimalFormat pDF = new DecimalFormat("0%");
-			
-			double probEach = 1d/(double)numBins;
-			binEdges.add(0d);
-			List<BinnedSamplesNode> binNodes = new ArrayList<>();
-			for (int i=0; i<numBins; i++) {
-				double startP = binEdges.get(i);
-				double endP;
-				if (i == numBins-1) {
-					// last
-					endP = 1d;
-				} else {
-					// intermediate
-					endP = startP + probEach;
+			double[] rates = getSortedRates();
+			double lower = rates[0];
+			double probEach = 1d / numBins;
+			List<BinnedSamplesNode> binNodes = new ArrayList<>(numBins);
+			for (int i = 0; i < numBins; i++) {
+				double startP = (double) i / numBins;
+				double endP = (i + 1d) / numBins;
+				double upper = getRateAtFractile(rates, endP);
+				// Shared cutoffs go in the higher bin. The last bin includes the maximum.
+				Range<Double> range = i == numBins - 1 ? Range.closed(lower, upper) : Range.closedOpen(lower, upper);
+				String binStr = pDF.format(startP) + "-" + pDF.format(endP);
+				String name = binStr;
+				String shortName = binStr;
+				if (numBins == 2 || numBins == 3) {
+					shortName = i == 0 ? "Low" : i == numBins - 1 ? "High" : "Middle";
+					name = shortName + ": " + binStr;
 				}
-				
-				binEdges.add(endP);
-				
-				String binStr = pDF.format(startP)+"-"+pDF.format(endP);
-				
-				String name, shortName;
-				Range<Double> range;
-				if (numBins == 1 || numBins > 3) {
-					name = binStr;
-					shortName = binStr;
-					range = Range.closed(0d, 1d);
-				} else if (i == 0) {
-					shortName = "Low";
-					name = shortName+": "+binStr;
-					range = Range.closedOpen(startP, endP);
-				} else if (i == numBins-1) {
-					shortName = "High";
-					name = shortName+": "+binStr;
-					range = Range.closed(startP, endP);
-				} else {
-					shortName = "Middle";
-					name = shortName+": "+binStr;
-					range = Range.closedOpen(startP, endP);
-				}
-				names.add(name);
-				shortNames.add(binStr);
-				
-				startP = endP;
-				
-				binNodes.add(new BinnedSamplesNode(name, shortName, "Bin"+i, probEach, range));
+				binNodes.add(new BinnedSamplesNode(name, shortName, "Bin" + i, probEach, range));
+				lower = upper;
 			}
 			return new BinnedSamplesLevel(this, binNodes);
 		}
@@ -356,10 +347,8 @@ public interface NSHM27_VolcanicSeisRateModel extends LogicTreeNode.FixedWeightN
 
 		@Override
 		protected void doBuild(double[] unitSamples, double weightEach) {
-			List<Double> samples = new ArrayList<>(unitSamples.length);
-			for (double p : unitSamples)
-				samples.add(p);
-			setValues(samples, weightEach);
+			double[] rates = getSortedRates();
+			build(unitSamples, fractile -> getRateAtFractile(rates, fractile), weightEach);
 		}
 		
 	}
@@ -412,7 +401,7 @@ public interface NSHM27_VolcanicSeisRateModel extends LogicTreeNode.FixedWeightN
 			for (BinnedSamplesNode node : nodes) {
 				JsonObject binObj = new JsonObject();
 
-				binObj.add("range", rangeAdapter.toJsonTree(node.fractileRange));
+				binObj.add("range", rangeAdapter.toJsonTree(node.rateRange));
 				binObj.add("name", new JsonPrimitive(node.getName()));
 				binObj.add("shortName", new JsonPrimitive(node.getShortName()));
 				binObj.add("filePrefix", new JsonPrimitive(node.getFilePrefix()));
@@ -452,15 +441,15 @@ public interface NSHM27_VolcanicSeisRateModel extends LogicTreeNode.FixedWeightN
 		private String shortName;
 		private String filePrefix;
 		private double weight;
-		private Range<Double> fractileRange;
+		private Range<Double> rateRange;
 
 		public BinnedSamplesNode(String name, String shortName, String filePrefix, double weight,
-				Range<Double> fractileRange) {
+				Range<Double> rateRange) {
 			this.name = name;
 			this.shortName = shortName;
 			this.filePrefix = filePrefix;
 			this.weight = weight;
-			this.fractileRange = fractileRange;
+			this.rateRange = rateRange;
 		}
 
 		@Override
@@ -483,8 +472,8 @@ public interface NSHM27_VolcanicSeisRateModel extends LogicTreeNode.FixedWeightN
 			return filePrefix;
 		}
 		
-		public boolean isMember(Double fractile) {
-			return fractileRange.contains(fractile);
+		public boolean isMember(Double rate) {
+			return rateRange.contains(rate);
 		}
 		
 	}
