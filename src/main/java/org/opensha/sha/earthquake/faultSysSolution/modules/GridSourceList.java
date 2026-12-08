@@ -351,34 +351,36 @@ public abstract class GridSourceList implements GridSourceProvider, ArchivableMo
 	}
 
 	@Override
-	public double getFracStrikeSlip(int gridIndex) {
-		return getFractWithRake(SS_RANGES, gridIndex);
+	public double getFracStrikeSlip(int gridIndex, double minMag) {
+		return getFractWithRake(SS_RANGES, gridIndex, minMag);
 	}
 
 	@Override
-	public double getFracReverse(int gridIndex) {
-		return getFractWithRake(REV_RANGE, gridIndex);
+	public double getFracReverse(int gridIndex, double minMag) {
+		return getFractWithRake(REV_RANGE, gridIndex, minMag);
 	}
 
 	@Override
-	public double getFracNormal(int gridIndex) {
-		return getFractWithRake(NORM_RANGE, gridIndex);
+	public double getFracNormal(int gridIndex, double minMag) {
+		return getFractWithRake(NORM_RANGE, gridIndex, minMag);
 	}
 	
-	private double getFractWithRake(Range<Double> rakeRange, int gridIndex) {
-		return getFractWithRake(List.of(rakeRange), gridIndex);
+	private double getFractWithRake(Range<Double> rakeRange, int gridIndex, double minMag) {
+		return getFractWithRake(List.of(rakeRange), gridIndex, minMag);
 	}
 	
-	private double getFractWithRake(List<Range<Double>> rakeRanges, int gridIndex) {
+	private double getFractWithRake(List<Range<Double>> rakeRanges, int gridIndex, double minMag) {
 		double totRate = 0d;
 		double rateMatching = 0d;
 		for (TectonicRegionType trt : getTectonicRegionTypes()) {
 			ImmutableList<GriddedRupture> rups = getRuptures(trt, gridIndex);
 			for (GriddedRupture rup : rups) {
-				totRate += rup.rate;
-				for (Range<Double> range : rakeRanges) {
-					if (range.contains(rup.properties.rake)) {
-						rateMatching += rup.rate;
+				if (rup.properties.magnitude >= minMag) {
+					totRate += rup.rate;
+					for (Range<Double> range : rakeRanges) {
+						if (range.contains(rup.properties.rake)) {
+							rateMatching += rup.rate;
+						}
 					}
 				}
 			}
@@ -386,6 +388,23 @@ public abstract class GridSourceList implements GridSourceProvider, ArchivableMo
 		if (totRate == 0d)
 			return 0d;
 		return rateMatching/totRate;
+	}
+	
+	@Override
+	public double getMinMag() {
+		return getMinMag(null);
+	}
+
+	@Override
+	public double getMinMag(TectonicRegionType tectonicRegionType) {
+		double minMag = Double.POSITIVE_INFINITY;
+		for (int i=0; i<getNumLocations(); i++) {
+			ImmutableList<GriddedRupture> rups = getRuptures(tectonicRegionType, i);
+			for (GriddedRupture rup : rups)
+				if (rup.properties.magnitude < minMag)
+					minMag = rup.properties.magnitude;
+		}
+		return minMag;
 	}
 
 	@Override

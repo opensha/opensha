@@ -137,6 +137,31 @@ public interface GridSourceProvider extends OpenSHA_Module, BranchAverageableMod
 	 * @return set of each {@link TectonicRegionType} supplied by this {@link GridSourceProvider}
 	 */
 	public Set<TectonicRegionType> getTectonicRegionTypes();
+	
+	/**
+	 * @return minimum magnitude supplied by this grid source provider
+	 */
+	public double getMinMag();
+	
+	/**
+	 * @param tectonicRegionType
+	 * @return minimum magnitude supplied by this grid source provider for the given tectonic regime
+	 */
+	public double getMinMag(TectonicRegionType tectonicRegionType);
+	
+	/**
+	 * 
+	 * @return
+	 */
+	public default double getMinCommonMag() {
+		Set<TectonicRegionType> trts = getTectonicRegionTypes();
+		if (trts == null || trts.size() < 2)
+			return getMinMag();
+		double maxMin = Double.NEGATIVE_INFINITY;
+		for (TectonicRegionType trt : trts)
+			maxMin = Math.max(maxMin, getMinMag(trt));
+		return maxMin;
+	}
 
 	/**
 	 * Returns the unassociated MFD of a grid location, if any exists, null otherwise.
@@ -247,21 +272,49 @@ public interface GridSourceProvider extends OpenSHA_Module, BranchAverageableMod
 	 * @param gridIndex
 	 * @return
 	 */
-	public abstract double getFracStrikeSlip(int gridIndex);
+	public default double getFracStrikeSlip(int gridIndex) {
+		return getFracStrikeSlip(gridIndex, Double.NEGATIVE_INFINITY);
+	}
 
 	/**
 	 * Returns the fraction of focal mechanisms at this grid index that are reverse
 	 * @param gridIndex
 	 * @return
 	 */
-	public abstract double getFracReverse(int gridIndex);
+	public default double getFracReverse(int gridIndex) {
+		return getFracReverse(gridIndex, Double.NEGATIVE_INFINITY);
+	}
 
 	/**
 	 * Returns the fraction of focal mechanisms at this grid index that are normal
 	 * @param gridIndex
 	 * @return
 	 */
-	public abstract double getFracNormal(int gridIndex);
+	public default double getFracNormal(int gridIndex) {
+		return getFracNormal(gridIndex, Double.NEGATIVE_INFINITY);
+	}
+	
+	/**
+	 * Returns the fraction of focal mechanisms at this grid index that are strike slip at or above the given magnitude
+	 * @param gridIndex
+	 * @param minMag
+	 * @return
+	 */
+	public abstract double getFracStrikeSlip(int gridIndex, double minMag);
+
+	/**
+	 * Returns the fraction of focal mechanisms at this grid index that are reverse at or above the given magnitude
+	 * @param gridIndex
+	 * @return
+	 */
+	public abstract double getFracReverse(int gridIndex, double minMag);
+
+	/**
+	 * Returns the fraction of focal mechanisms at this grid index that are normal at or above the given magnitude
+	 * @param gridIndex
+	 * @return
+	 */
+	public abstract double getFracNormal(int gridIndex, double minMag);
 	
 	/**
 	 * Get a filtered version of this GridSourceProvider with ruptures filtered out that

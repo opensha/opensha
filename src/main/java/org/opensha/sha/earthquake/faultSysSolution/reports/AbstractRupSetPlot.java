@@ -133,6 +133,7 @@ public abstract class AbstractRupSetPlot implements Named {
 	public abstract Collection<Class<? extends OpenSHA_Module>> getRequiredModules();
 	
 	protected static DecimalFormat optionalDigitDF = new DecimalFormat("0.##");
+	protected static DecimalFormat oneDigit = new DecimalFormat("0.00");
 	protected static DecimalFormat twoDigits = new DecimalFormat("0.00");
 	protected static DecimalFormat normProbDF = new DecimalFormat("0.000");
 	protected static DecimalFormat expProbDF = new DecimalFormat("0.00E0");

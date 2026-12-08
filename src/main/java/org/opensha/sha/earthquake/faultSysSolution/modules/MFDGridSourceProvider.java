@@ -420,6 +420,50 @@ public interface MFDGridSourceProvider extends GridSourceProvider {
 			return sumMFD;
 		}
 		
+		@Override
+		public double getMinMag() {
+			return getMinMag(null);
+		}
+
+		@Override
+		public double getMinMag(TectonicRegionType tectonicRegionType) {
+			double minMag = Double.POSITIVE_INFINITY;
+			for (int i=0; i<getNumLocations(); i++) {
+				if (tectonicRegionType == null || tectonicRegionType == getTectonicRegionType(i)) {
+					IncrementalMagFreqDist mfd = getMFD(i);
+					if (mfd != null)
+						minMag = Math.min(minMag, mfd.getMinMagWithNonZeroRate());
+				}
+			}
+			return minMag;
+		}
+		
+		/*
+		 * MFD grid providers don't have magnitude-dependent mechanism fractions. Override the mag-dep method to defer
+		 * to the mag-indep method, and unset the upstream default implementation.
+		 */
+
+		@Override
+		public final double getFracStrikeSlip(int idx, double minMag) {
+			return getFracStrikeSlip(idx);
+		}
+	
+		@Override
+		public final double getFracReverse(int idx, double minMag) {
+			return getFracReverse(idx);
+		}
+	
+		@Override
+		public final double getFracNormal(int idx, double minMag) {
+			return getFracNormal(idx);
+		}
+		
+		public abstract double getFracStrikeSlip(int idx);
+		
+		public abstract double getFracReverse(int idx);
+		
+		public abstract double getFracNormal(int idx);
+		
 	}
 
 	/*

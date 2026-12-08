@@ -68,11 +68,17 @@ public class NucleationRatePlot extends AbstractSolutionPlot {
 		}
 		
 		List<String> lines = new ArrayList<>();
+		double minMag = gridProv.getMinMag();
 		lines.add("The gridded seismicity model attached to this solution is of type `"
-		+ClassUtils.getClassNameWithoutPackage(gridProv.getClass())+"` and has a spatial resolution of "
-				+(float)gridReg.getSpacing()+" degrees.");
+				+ClassUtils.getClassNameWithoutPackage(gridProv.getClass())+"`, has a spatial resolution of "
+				+(float)gridReg.getSpacing()+" degrees, and a minimum magnitude of "+(float)minMag+".");
 		lines.add("");
-		lines.add("The following maps show the faulting type at each grid cell from the gridded seismicity model:");
+		double minCommonMag = gridProv.getMinCommonMag();
+		if (minCommonMag > minMag)
+			lines.add("The following maps show the faulting type at each grid cell for M>"+(float)minCommonMag
+					+" seismicity from the gridded seismicity model:");
+		else
+			lines.add("The following maps show the faulting type at each grid cell from the gridded seismicity model:");
 		lines.add("");
 		
 		CPT fractCPT = GMT_CPT_Files.RAINBOW_UNIFORM.instance().rescale(0d, 1d);
@@ -82,9 +88,9 @@ public class NucleationRatePlot extends AbstractSolutionPlot {
 		GriddedGeoDataSet revMap = new GriddedGeoDataSet(gridReg, false);
 		GriddedGeoDataSet normMap = new GriddedGeoDataSet(gridReg, false);
 		for (int i=0; i<gridReg.getNodeCount(); i++) {
-			ssMap.set(i, gridProv.getFracStrikeSlip(i));
-			revMap.set(i, gridProv.getFracReverse(i));
-			normMap.set(i, gridProv.getFracNormal(i));
+			ssMap.set(i, gridProv.getFracStrikeSlip(i, minCommonMag));
+			revMap.set(i, gridProv.getFracReverse(i, minCommonMag));
+			normMap.set(i, gridProv.getFracNormal(i, minCommonMag));
 		}
 		
 		GeographicMapMaker mapMaker = new RupSetMapMaker(sol.getRupSet(), meta.region);
@@ -92,15 +98,16 @@ public class NucleationRatePlot extends AbstractSolutionPlot {
 		mapMaker.setSectOutlineChar(null);
 		
 		TableBuilder table = MarkdownUtils.tableBuilder();
+		String fracMagAdd = minCommonMag == minMag ? "" : " (M>"+oneDigit.format(minCommonMag)+")";
 		table.addLine("Fraction Strike-Slip", "Fraction Normal", "Fraction Reverse");
 		table.initNewLine();
-		mapMaker.plotXYZData(ssMap, fractCPT, "Fraction Strike-Slip");
+		mapMaker.plotXYZData(ssMap, fractCPT, "Fraction Strike-Slip"+fracMagAdd);
 		mapMaker.plot(resourcesDir, "gridded_fract_ss", " ");
 		table.addColumn("![SS]("+relPathToResources+"/gridded_fract_ss.png)");
-		mapMaker.plotXYZData(normMap, fractCPT, "Fraction Normal");
+		mapMaker.plotXYZData(normMap, fractCPT, "Fraction Normal"+fracMagAdd);
 		mapMaker.plot(resourcesDir, "gridded_fract_norm", " ");
 		table.addColumn("![Norm]("+relPathToResources+"/gridded_fract_norm.png)");
-		mapMaker.plotXYZData(revMap, fractCPT, "Fraction Reverse");
+		mapMaker.plotXYZData(revMap, fractCPT, "Fraction Reverse"+fracMagAdd);
 		mapMaker.plot(resourcesDir, "gridded_fract_rev", " ");
 		table.addColumn("![Rev]("+relPathToResources+"/gridded_fract_rev.png)");
 		table.finalizeLine();
@@ -140,6 +147,10 @@ public class NucleationRatePlot extends AbstractSolutionPlot {
 				else
 					lines.add(getSubHeading()+" "+trt.toString());
 				lines.add(topLink); lines.add("");
+				if (trt != null && minCommonMag > minMag) {
+					lines.add("The minimum magnitude for "+trt.toString()+" sources is M"+(float)gridProv.getMinMag(trt)+".");
+					lines.add("");
+				}
 			}
 			List<IncrementalMagFreqDist> solNuclMFDs = calcNuclMFDs(sol, trt);
 			
