@@ -1107,7 +1107,7 @@ public class NSHM27_GridSourceBuilder {
 //				"2026_03_20-nshm26-gnmi-AVERAGE_LogA_C4p2_Middle_Average_AVERAGE_AVERAGE/solution.zip"));
 		
 		FaultSystemSolution interfaceSol = FaultSystemSolution.load(new File(invDir,
-				"2026_11_06-nshm27-AMSAM-8192samples-sobol_scrambled/results_AMSAM_V1_SUBDUCTION_INTERFACE_branch_averaged.zip"));
+				"2026_11_06-nshm27-AMSAM-8192samples-sobol_scrambled/results_branch_averaged_simplified.zip"));
 		NSHM27_SeismicityRegions seisReg = NSHM27_SeismicityRegions.AMSAM;
 		FaultSystemSolution crustalSol = null;
 		
