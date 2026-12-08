@@ -1163,7 +1163,12 @@ public class NSHM27_GridSourceBuilder {
 			for (int l=0; l<volcanicProv.getNumLocations(); l++)
 				volcanicRupCount += volcanicProv.getRuptures(TectonicRegionType.VOLCANIC, l).size();
 			System.out.println("Built "+volcanicRupCount+" volcanic ruptures for "+seisReg);
+			GridSourceList withoutVolcProv = buildCombinedGridSourceProv(interfaceProv, intraslabProv, crustalProv);
 			combProv = buildCombinedGridSourceProv(interfaceProv, intraslabProv, crustalProv, volcanicProv);
+			int gridIndex = combProv.getGriddedRegion().indexForLocation(new Location(-14, 188));
+			System.out.println("Orig fractNorm near Samoa:\t"+withoutVolcProv.getFracNormal(gridIndex));
+			System.out.println("Volc fractNorm near Samoa:\t"+volcanicProv.getFracNormal(gridIndex));
+			System.out.println("Comb fractNorm near Samoa:\t"+combProv.getFracNormal(gridIndex));
 		} else {
 			combProv = buildCombinedGridSourceProv(interfaceProv, intraslabProv, crustalProv);
 		}

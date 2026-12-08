@@ -129,8 +129,13 @@ FractileSamplingLevel<Double, NSHM27_SeisRateModelSample> {
 
 	private static final Map<File, List<PureGR>> SAMPLE_CACHE = new HashMap<>();
 
-	private static synchronized List<PureGR> loadSortedSamples(NSHM27_SeismicityRegions region,
+	/** Returns the shared, unmodifiable list of rate pairs in sampling order. */
+	public static synchronized List<PureGR> loadSortedSamples(NSHM27_SeismicityRegions region,
 			TectonicRegionType trt, NSHM27_SeisBValueMethod bMethod, NSHM27_SeisRateModelEpoch epoch) {
+		Preconditions.checkArgument(epoch.getRegion() == region && epoch.getTectonicRegion() == trt,
+				"Epoch does not match the requested region and TRT");
+		Preconditions.checkArgument(epoch.getDatasetId().equals(NSHM27_SeismicityDataFiles.RATE_DATASET),
+				"Unsupported rate dataset: %s", epoch.getDatasetId());
 		File file;
 		if (epoch.isUnion()) {
 			Preconditions.checkState(trt == null, "TRT must be null for union samples");

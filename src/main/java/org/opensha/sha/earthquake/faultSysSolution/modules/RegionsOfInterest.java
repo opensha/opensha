@@ -5,11 +5,16 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import org.opensha.commons.data.function.DiscretizedFunc;
+import org.opensha.commons.data.function.EvenlyDiscretizedFunc;
+import org.opensha.commons.data.uncertainty.UncertainArbDiscFunc;
 import org.opensha.commons.data.uncertainty.UncertainBoundedIncrMagFreqDist;
+import org.opensha.commons.data.uncertainty.UncertaintyBoundType;
 import org.opensha.commons.geo.Region;
 import org.opensha.commons.geo.json.Feature;
 import org.opensha.commons.geo.json.FeatureCollection;
 import org.opensha.commons.geo.json.FeatureCollection.FeatureCollectionAdapter;
+import org.opensha.commons.geo.json.FeatureProperties;
 import org.opensha.commons.util.modules.AverageableModule;
 import org.opensha.commons.util.modules.helpers.JSON_TypeAdapterBackedModule;
 import org.opensha.sha.earthquake.faultSysSolution.FaultSystemRupSet;
@@ -34,6 +39,7 @@ BranchAverageableModule<RegionsOfInterest>, MergeableRuptureModule<RegionsOfInte
 	private List<Region> regions;
 	private List<IncrementalMagFreqDist> regionalMFDs;
 	private List<TectonicRegionType> regionalTRTs;
+	private List<UncertainArbDiscFunc> cumulativeMFDs;
 
 	@SuppressWarnings("unused") // for deserialization
 	private RegionsOfInterest() {}
@@ -51,6 +57,15 @@ BranchAverageableModule<RegionsOfInterest>, MergeableRuptureModule<RegionsOfInte
 	}
 	
 	public RegionsOfInterest(List<Region> regions, List<IncrementalMagFreqDist> regionalMFDs, List<TectonicRegionType> regionalTRTs) {
+		this(regions, regionalMFDs, regionalTRTs, null);
+	}
+
+	/**
+	 * Explicit cumulative bounds may be supplied for any entry with an incremental MFD.
+	 * Their cumulative mean is derived from the corresponding incremental mean.
+	 */
+	public RegionsOfInterest(List<Region> regions, List<IncrementalMagFreqDist> regionalMFDs,
+			List<TectonicRegionType> regionalTRTs, List<UncertainArbDiscFunc> cumulativeMFDs) {
 		Preconditions.checkState(!regions.isEmpty(), "Must supply at least 1 region");
 		this.regions = regions;
 		Preconditions.checkState(regionalMFDs == null || regionalMFDs.size() == regions.size(),
@@ -59,6 +74,18 @@ BranchAverageableModule<RegionsOfInterest>, MergeableRuptureModule<RegionsOfInte
 		Preconditions.checkState(regionalTRTs == null || regionalTRTs.size() == regions.size(),
 				"If regional TRTs are supplied, there must be exactly one for each region");
 		this.regionalTRTs = regionalTRTs;
+		if (cumulativeMFDs != null) {
+			Preconditions.checkArgument(cumulativeMFDs.size() == regions.size());
+			for (int i = 0; i < cumulativeMFDs.size(); i++) {
+				UncertainArbDiscFunc cumulative = cumulativeMFDs.get(i);
+				if (cumulative != null) {
+					Preconditions.checkArgument(regionalMFDs != null && regionalMFDs.get(i) != null);
+					Preconditions.checkArgument(sameCurve(regionalMFDs.get(i).getCumRateDistWithOffset(), cumulative),
+							"Cumulative mean differs from incremental mean at ROI %s", i);
+				}
+			}
+		}
+		this.cumulativeMFDs = cumulativeMFDs;
 	}
 
 	@Override
@@ -78,6 +105,48 @@ BranchAverageableModule<RegionsOfInterest>, MergeableRuptureModule<RegionsOfInte
 	
 	public static final String MFD_PROPERTY_NAME = "MFD";
 	public static final String TRT_PROPERTY_NAME = "TectonicRegionType";
+	private static final String CUMULATIVE_MFD_PROPERTY_NAME = "CumulativeMFD";
+
+	private static boolean sameCurve(DiscretizedFunc first, DiscretizedFunc second) {
+		if (first.size() != second.size())
+			return false;
+		for (int i = 0; i < first.size(); i++)
+			if ((float) first.getX(i) != (float) second.getX(i) || (float) first.getY(i) != (float) second.getY(i))
+				return false;
+		return true;
+	}
+
+	private static boolean sameCumulativeBounds(UncertainArbDiscFunc first, UncertainArbDiscFunc second) {
+		return second != null && sameCurve(first, second)
+				&& sameCurve(first.getLower(), second.getLower()) && sameCurve(first.getUpper(), second.getUpper())
+				&& first.getBoundType() == second.getBoundType() && Objects.equal(first.getBoundName(), second.getBoundName());
+	}
+
+	private static List<Double> rates(DiscretizedFunc curve) {
+		List<Double> rates = new ArrayList<>(curve.size());
+		for (int i = 0; i < curve.size(); i++)
+			rates.add(curve.getY(i));
+		return rates;
+	}
+
+	private static UncertainArbDiscFunc readCumulative(IncrementalMagFreqDist mfd, FeatureProperties props) {
+		EvenlyDiscretizedFunc mean = mfd.getCumRateDistWithOffset();
+		EvenlyDiscretizedFunc lower = mean.deepClone();
+		EvenlyDiscretizedFunc upper = mean.deepClone();
+		double[] lowerRates = props.getDoubleArray("lower");
+		double[] upperRates = props.getDoubleArray("upper");
+		Preconditions.checkState(lowerRates != null && upperRates != null
+				&& lowerRates.length == mean.size() && upperRates.length == mean.size());
+		for (int i = 0; i < mean.size(); i++) {
+			lower.set(i, lowerRates[i]);
+			upper.set(i, upperRates[i]);
+		}
+		String type = props.getString("boundType", null);
+		UncertainArbDiscFunc result = new UncertainArbDiscFunc(mean, lower, upper,
+				type == null ? null : UncertaintyBoundType.valueOf(type));
+		result.setBoundName(props.getString("name", null));
+		return result;
+	}
 
 	@Override
 	public FeatureCollection get() {
@@ -89,6 +158,16 @@ BranchAverageableModule<RegionsOfInterest>, MergeableRuptureModule<RegionsOfInte
 				IncrementalMagFreqDist mfd = regionalMFDs.get(i);
 				if (mfd != null)
 					feature.properties.set(MFD_PROPERTY_NAME, mfd);
+			}
+			if (cumulativeMFDs != null && cumulativeMFDs.get(i) != null) {
+				UncertainArbDiscFunc cumulative = cumulativeMFDs.get(i);
+				FeatureProperties bounds = new FeatureProperties();
+				bounds.set("lower", rates(cumulative.getLower()));
+				bounds.set("upper", rates(cumulative.getUpper()));
+				bounds.set("name", cumulative.getBoundName());
+				if (cumulative.getBoundType() != null)
+					bounds.set("boundType", cumulative.getBoundType().name());
+				feature.properties.set(CUMULATIVE_MFD_PROPERTY_NAME, bounds);
 			}
 			if (regionalTRTs != null) {
 				TectonicRegionType trt = regionalTRTs.get(i);
@@ -105,15 +184,26 @@ BranchAverageableModule<RegionsOfInterest>, MergeableRuptureModule<RegionsOfInte
 		Preconditions.checkState(!features.features.isEmpty(), "Must supply at least 1 region");
 		regions = new ArrayList<>();
 		regionalMFDs = null;
+		regionalTRTs = null;
+		cumulativeMFDs = null;
 		for (Feature feature : features) {
 			Region region = Region.fromFeature(feature);
-			IncrementalMagFreqDist mfd = feature.properties.get("MFD", null);
+			IncrementalMagFreqDist mfd = feature.properties.get(MFD_PROPERTY_NAME, null);
 			if (mfd != null) {
 				if (regionalMFDs == null)
 					regionalMFDs = new ArrayList<>();
 				while (regionalMFDs.size() < regions.size())
 					regionalMFDs.add(null);
 				regionalMFDs.add(mfd);
+			}
+			FeatureProperties bounds = feature.properties.getProperties(CUMULATIVE_MFD_PROPERTY_NAME);
+			if (bounds != null) {
+				Preconditions.checkNotNull(mfd, "Cumulative bounds require an incremental MFD");
+				if (cumulativeMFDs == null)
+					cumulativeMFDs = new ArrayList<>();
+				while (cumulativeMFDs.size() < regions.size())
+					cumulativeMFDs.add(null);
+				cumulativeMFDs.add(readCumulative(mfd, bounds));
 			}
 			String trtName = feature.properties.getString(TRT_PROPERTY_NAME, null);
 			if (trtName != null) {
@@ -132,6 +222,9 @@ BranchAverageableModule<RegionsOfInterest>, MergeableRuptureModule<RegionsOfInte
 		if (regionalTRTs != null)
 			while (regionalTRTs.size() < regions.size())
 				regionalTRTs.add(null);
+		if (cumulativeMFDs != null)
+			while (cumulativeMFDs.size() < regions.size())
+				cumulativeMFDs.add(null);
 	}
 
 	@Override
@@ -152,6 +245,11 @@ BranchAverageableModule<RegionsOfInterest>, MergeableRuptureModule<RegionsOfInte
 	public List<IncrementalMagFreqDist> getMFDs() {
 		return regionalMFDs == null ? null : Collections.unmodifiableList(regionalMFDs);
 	}
+
+	/** @return explicit cumulative summaries, or null if none are available */
+	public List<UncertainArbDiscFunc> getCumulativeMFDs() {
+		return cumulativeMFDs == null ? null : Collections.unmodifiableList(cumulativeMFDs);
+	}
 	
 	/**
 	 * @return immutable view of TRTs if they exist, or null
@@ -170,6 +268,7 @@ BranchAverageableModule<RegionsOfInterest>, MergeableRuptureModule<RegionsOfInte
 			private List<String> mfdNames;
 			private List<String> mfdBoundNames;
 			private List<TectonicRegionType> regionalTRTs;
+			private List<UncertainArbDiscFunc> commonCumulativeMFDs;
 			private double weightSum = 0d;
 			
 			@Override
@@ -179,6 +278,23 @@ BranchAverageableModule<RegionsOfInterest>, MergeableRuptureModule<RegionsOfInte
 
 			@Override
 			public void process(RegionsOfInterest module, double relWeight) {
+				Preconditions.checkState(regions == null || regions.size() == module.regions.size());
+				if (relWeight > 0d) {
+					if (weightSum == 0d) {
+						if (module.cumulativeMFDs != null)
+							commonCumulativeMFDs = new ArrayList<>(module.cumulativeMFDs);
+					} else if (commonCumulativeMFDs != null) {
+						if (module.cumulativeMFDs == null) {
+							commonCumulativeMFDs = null;
+						} else {
+							for (int i = 0; i < commonCumulativeMFDs.size(); i++) {
+								UncertainArbDiscFunc first = commonCumulativeMFDs.get(i);
+								if (first != null && !sameCumulativeBounds(first, module.cumulativeMFDs.get(i)))
+									commonCumulativeMFDs.set(i, null);
+							}
+						}
+					}
+				}
 				if (regions == null) {
 					regions = new ArrayList<>(module.regions);
 					if (module.regionalMFDs != null) {
@@ -221,7 +337,6 @@ BranchAverageableModule<RegionsOfInterest>, MergeableRuptureModule<RegionsOfInte
 						regionalTRTs = null;
 					}
 				}
-				Preconditions.checkState(regions.size() == module.regions.size());
 				if (regionalMFDs != null)
 					if (module.regionalMFDs == null)
 						regionalMFDs = null;
@@ -298,7 +413,18 @@ BranchAverageableModule<RegionsOfInterest>, MergeableRuptureModule<RegionsOfInte
 						hasNonNullTRT |= trt != null;
 				if (!hasNonNullTRT)
 					regionalTRTs = null;
-				return new RegionsOfInterest(regions, regionalMFDs, regionalTRTs);
+				// These are reference curves. Averaging different percentile curves would not pool their samples.
+				if (commonCumulativeMFDs != null) {
+					for (int i = 0; i < commonCumulativeMFDs.size(); i++) {
+						UncertainArbDiscFunc cumulative = commonCumulativeMFDs.get(i);
+						if (cumulative != null && (regionalMFDs == null || regionalMFDs.get(i) == null
+								|| !sameCurve(regionalMFDs.get(i).getCumRateDistWithOffset(), cumulative)))
+							commonCumulativeMFDs.set(i, null);
+					}
+					if (commonCumulativeMFDs.stream().allMatch(java.util.Objects::isNull))
+						commonCumulativeMFDs = null;
+				}
+				return new RegionsOfInterest(regions, regionalMFDs, regionalTRTs, commonCumulativeMFDs);
 			}
 			
 		};
@@ -311,6 +437,7 @@ BranchAverageableModule<RegionsOfInterest>, MergeableRuptureModule<RegionsOfInte
 		List<Region> mergedRegions = new ArrayList<>();
 		List<IncrementalMagFreqDist> mergedRegionalMFDs = null;
 		List<TectonicRegionType> mergedRegionalTRTs = null;
+		List<UncertainArbDiscFunc> mergedCumulativeMFDs = new ArrayList<>();
 		
 		for (RegionsOfInterest roi : originalModules) {
 			if (roi == null)
@@ -324,15 +451,22 @@ BranchAverageableModule<RegionsOfInterest>, MergeableRuptureModule<RegionsOfInte
 				if (prevIndex >= 0) {
 					// duplicate region, but could be a different TRT
 					TectonicRegionType prevTRT = mergedRegionalTRTs == null ? null : mergedRegionalTRTs.get(prevIndex);
-					if (Objects.equal(trt, prevTRT))
+					if (Objects.equal(trt, prevTRT)) {
+						UncertainArbDiscFunc cumulative = roi.cumulativeMFDs == null ? null : roi.cumulativeMFDs.get(r);
+						IncrementalMagFreqDist retained = mergedRegionalMFDs == null
+								? null : mergedRegionalMFDs.get(prevIndex);
+						if (mergedCumulativeMFDs.get(prevIndex) == null && cumulative != null && retained != null
+								&& sameCurve(retained.getCumRateDistWithOffset(), cumulative))
+							mergedCumulativeMFDs.set(prevIndex, cumulative);
 						// skip if both null, or both non-null and equal
-						// TODO we could consider checking the MFDs (if present); add them? add them only if different?
 						continue;
+					}
 					// it's not identical, add it
 					add = true;
 				}
 				if (add) {
 					mergedRegions.add(reg);
+					mergedCumulativeMFDs.add(roi.cumulativeMFDs == null ? null : roi.cumulativeMFDs.get(r));
 					if (trt != null || mergedRegionalTRTs != null) {
 						if (mergedRegionalTRTs == null)
 							mergedRegionalTRTs = new ArrayList<>();
@@ -352,7 +486,8 @@ BranchAverageableModule<RegionsOfInterest>, MergeableRuptureModule<RegionsOfInte
 		}
 		if (mergedRegions.isEmpty())
 			return null;
-		return new RegionsOfInterest(mergedRegions, mergedRegionalMFDs, mergedRegionalTRTs);
+		return new RegionsOfInterest(mergedRegions, mergedRegionalMFDs, mergedRegionalTRTs,
+				mergedCumulativeMFDs.stream().allMatch(java.util.Objects::isNull) ? null : mergedCumulativeMFDs);
 	}
 
 	@Override

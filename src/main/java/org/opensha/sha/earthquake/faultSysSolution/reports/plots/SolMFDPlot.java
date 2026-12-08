@@ -166,6 +166,7 @@ public class SolMFDPlot extends AbstractRupSetPlot {
 			RegionsOfInterest roi = rupSet.getModule(RegionsOfInterest.class);
 			List<Region> regions = roi.getRegions();
 			List<IncrementalMagFreqDist> regionMFDs = roi.getMFDs();
+			List<UncertainArbDiscFunc> regionCumulativeMFDs = roi.getCumulativeMFDs();
 			List<TectonicRegionType> regionTRTs = roi.getTRTs();
 			for (int i=0; i<regions.size(); i++) {
 				Region region = regions.get(i);
@@ -193,7 +194,8 @@ public class SolMFDPlot extends AbstractRupSetPlot {
 							String mfdName = mfd.getName();
 							if (mfdName == null || mfdName.isBlank() || mfdName.equals(mfd.getDefaultName()))
 								mfdName = "Observed";
-							plot.addComp(mfd, OBSERVED_COLOR, mfdName);
+							plot.addComp(mfd, OBSERVED_COLOR, mfdName,
+									regionCumulativeMFDs == null ? null : regionCumulativeMFDs.get(i));
 						}
 					}
 					addImpliedTargets(rupSet, supraSeisSectNuclMFDs, subSeisSectMFDs, region, plot);
@@ -227,6 +229,7 @@ public class SolMFDPlot extends AbstractRupSetPlot {
 				
 				comp.setName(plot.compNames.get(c));
 				incrFuncs.add(comp);
+				UncertainArbDiscFunc explicitCumulative = plot.compCumulativeMFDs.get(c);
 				EvenlyDiscretizedFunc cumulative = comp.getCumRateDistWithOffset();
 				cmlFuncs.add(cumulative);
 				PlotCurveCharacterstics pChar = new PlotCurveCharacterstics(PlotLineType.SOLID, 3f, color);
@@ -245,16 +248,26 @@ public class SolMFDPlot extends AbstractRupSetPlot {
 					incrChars.add(new PlotCurveCharacterstics(PlotLineType.SHADED_UNCERTAIN, 1f,
 							ColorUtils.transparent(color, 60)));
 					
-					EvenlyDiscretizedFunc upperCumulative = bounded.getUpper().getCumRateDistWithOffset();
-					EvenlyDiscretizedFunc lowerCumulative = bounded.getLower().getCumRateDistWithOffset();
-					Preconditions.checkState(cumulative.size() == upperCumulative.size());
-					for (int i=0; i<cumulative.size(); i++) {
-						upperCumulative.set(i, Math.max(cumulative.getY(i), upperCumulative.getY(i)));
-						lowerCumulative.set(i, Math.max(0, Math.min(cumulative.getY(i), lowerCumulative.getY(i))));
+					if (explicitCumulative == null) {
+						EvenlyDiscretizedFunc upperCumulative = bounded.getUpper().getCumRateDistWithOffset();
+						EvenlyDiscretizedFunc lowerCumulative = bounded.getLower().getCumRateDistWithOffset();
+						Preconditions.checkState(cumulative.size() == upperCumulative.size());
+						for (int i = 0; i < cumulative.size(); i++) {
+							upperCumulative.set(i, Math.max(cumulative.getY(i), upperCumulative.getY(i)));
+							lowerCumulative.set(i, Math.max(0, Math.min(cumulative.getY(i), lowerCumulative.getY(i))));
+						}
+						UncertainArbDiscFunc cmlBounded = new UncertainArbDiscFunc(cumulative,
+								lowerCumulative, upperCumulative);
+						cmlBounded.setName(bounded.getName());
+						cmlFuncs.add(cmlBounded);
+						cmlChars.add(new PlotCurveCharacterstics(PlotLineType.SHADED_UNCERTAIN, 1f,
+								ColorUtils.transparent(color, 60)));
 					}
-					
-					UncertainArbDiscFunc cmlBounded = new UncertainArbDiscFunc(cumulative, lowerCumulative, upperCumulative);
-					cmlBounded.setName(bounded.getName());
+				}
+				if (explicitCumulative != null) {
+					UncertainArbDiscFunc cmlBounded = new UncertainArbDiscFunc(cumulative,
+							explicitCumulative.getLower(), explicitCumulative.getUpper());
+					cmlBounded.setName(explicitCumulative.getBoundName());
 					cmlFuncs.add(cmlBounded);
 					cmlChars.add(new PlotCurveCharacterstics(PlotLineType.SHADED_UNCERTAIN, 1f,
 							ColorUtils.transparent(color, 60)));
@@ -692,6 +705,7 @@ public class SolMFDPlot extends AbstractRupSetPlot {
 		private List<IncrementalMagFreqDist> comps;
 		private List<Color> compColors;
 		private List<String> compNames;
+		private List<UncertainArbDiscFunc> compCumulativeMFDs;
 		
 		public MFD_Plot(String name, Region region, TectonicRegionType trt) {
 			this.name = name;
@@ -700,12 +714,18 @@ public class SolMFDPlot extends AbstractRupSetPlot {
 			this.comps = new ArrayList<>();
 			this.compColors = new ArrayList<>();
 			this.compNames = new ArrayList<>();
+			this.compCumulativeMFDs = new ArrayList<>();
 		}
 		
 		public void addComp(IncrementalMagFreqDist comp, Color color, String name) {
+			addComp(comp, color, name, null);
+		}
+
+		public void addComp(IncrementalMagFreqDist comp, Color color, String name, UncertainArbDiscFunc cumulative) {
 			comps.add(comp);
 			compColors.add(color);
 			compNames.add(name);
+			compCumulativeMFDs.add(cumulative);
 		}
 	}
 	
