@@ -121,6 +121,19 @@ public class NSHM27_RegionLoader {
 		}
 		return region;
 	}
+	
+	public static TectonicRegionType[] getTRTs(NSHM27_SeismicityRegions seisReg) {
+		return switch (seisReg) {
+		case AMSAM:
+			yield new TectonicRegionType[] {TectonicRegionType.SUBDUCTION_INTERFACE, TectonicRegionType.SUBDUCTION_SLAB,
+					TectonicRegionType.ACTIVE_SHALLOW, TectonicRegionType.VOLCANIC};
+		case GNMI:
+			yield new TectonicRegionType[] {TectonicRegionType.SUBDUCTION_INTERFACE, TectonicRegionType.SUBDUCTION_SLAB,
+					TectonicRegionType.ACTIVE_SHALLOW};
+		default:
+			throw new IllegalArgumentException("Unexpected value: " + seisReg);
+		};
+	}
 
 	public static String getNameForTRT(TectonicRegionType trt) {
 		return switch(trt) {

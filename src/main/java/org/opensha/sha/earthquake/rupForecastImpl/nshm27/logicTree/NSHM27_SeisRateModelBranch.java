@@ -97,6 +97,7 @@ public enum NSHM27_SeisRateModelBranch implements NSHM27_SeisRateModel, LogicTre
 		return switch (trt) {
 		case ACTIVE_SHALLOW, SUBDUCTION_SLAB -> 8d;
 		case SUBDUCTION_INTERFACE -> 9d;
+		case VOLCANIC -> 5.5d;
 		default -> throw new IllegalArgumentException("Unexpected tectonic regime: "+trt);
 		};
 	}

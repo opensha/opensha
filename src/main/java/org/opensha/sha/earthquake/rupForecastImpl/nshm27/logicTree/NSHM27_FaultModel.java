@@ -48,8 +48,7 @@ public interface NSHM27_FaultModel extends RupSetFaultModel, RupSetSubsectioning
 	}
 	
 	public static RegionsOfInterest buildROI(NSHM27_SeismicityRegions seisReg) throws IOException {
-		TectonicRegionType[] trts = {TectonicRegionType.SUBDUCTION_INTERFACE,
-				TectonicRegionType.SUBDUCTION_SLAB,TectonicRegionType.ACTIVE_SHALLOW};
+		TectonicRegionType[] trts = NSHM27_RegionLoader.getTRTs(seisReg);
 		int size = (trts.length+1)*2;
 		List<Region> trtRegions = new ArrayList<>(size);
 		List<IncrementalMagFreqDist> trtMFDs = new ArrayList<>(size);
@@ -66,19 +65,24 @@ public interface NSHM27_FaultModel extends RupSetFaultModel, RupSetSubsectioning
 		// add individually for each TRT
 		for (TectonicRegionType trt : trts) {
 			trtRegions.add(cloneForTRT(seisReg.load(), trt));
-			double mMax = NSHM27_SeisRateModelBranch.getPlotMmax(trt);
-//			UncertainBoundedIncrMagFreqDist obsMFD = NSHM27_SeisRateModelBranch.loadMixtureRateModel(
-//					seisReg, trt).getBounded(refMFD, mMax);
-			WeightedList<UncertainBoundedIncrMagFreqDist> weightedMFDs = new WeightedList<>();
-			for (NSHM27_SeisBValueMethod bMethod : NSHM27_SeisBValueMethod.values()) {
-				double weight = bMethod.getNodeWeight();
-				if (weight == 0)
-					continue;
-				UncertainBoundedIncrMagFreqDist obsMFD = NSHM27_SeisRateModelBranch.loadMixtureRateModel(
-						seisReg, trt, bMethod).getBounded(refMFD, mMax);
-				weightedMFDs.add(obsMFD, weight);
+			UncertainBoundedIncrMagFreqDist obsMFD;
+			if (trt == TectonicRegionType.VOLCANIC) {
+				obsMFD = NSHM27_VolcanicSeisRateModel.buildBranchBounds(seisReg, refMFD);
+			} else {
+				double mMax = NSHM27_SeisRateModelBranch.getPlotMmax(trt);
+//				UncertainBoundedIncrMagFreqDist obsMFD = NSHM27_SeisRateModelBranch.loadMixtureRateModel(
+//						seisReg, trt).getBounded(refMFD, mMax);
+				WeightedList<UncertainBoundedIncrMagFreqDist> weightedMFDs = new WeightedList<>();
+				for (NSHM27_SeisBValueMethod bMethod : NSHM27_SeisBValueMethod.values()) {
+					double weight = bMethod.getNodeWeight();
+					if (weight == 0)
+						continue;
+					UncertainBoundedIncrMagFreqDist subObsMFD = NSHM27_SeisRateModelBranch.loadMixtureRateModel(
+							seisReg, trt, bMethod).getBounded(refMFD, mMax);
+					weightedMFDs.add(subObsMFD, weight);
+				}
+				obsMFD = SeismicityRateModel.averageUncert(weightedMFDs);
 			}
-			UncertainBoundedIncrMagFreqDist obsMFD = SeismicityRateModel.averageUncert(weightedMFDs);
 			fullObsMFD.addIncrementalMagFreqDist(obsMFD);
 			trtMFDs.add(obsMFD);
 			regionTRTs.add(trt);

@@ -14,6 +14,8 @@ import java.util.List;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.commons.math3.stat.StatUtils;
 import org.opensha.commons.data.function.EvenlyDiscretizedFunc;
+import org.opensha.commons.data.uncertainty.UncertainBoundedIncrMagFreqDist;
+import org.opensha.commons.data.uncertainty.UncertaintyBoundType;
 import org.opensha.commons.logicTree.Affects;
 import org.opensha.commons.logicTree.DoesNotAffect;
 import org.opensha.commons.logicTree.LogicTreeLevel;
@@ -80,6 +82,17 @@ public interface NSHM27_VolcanicSeisRateModel extends LogicTreeNode.FixedWeightN
 		gr.setAllButTotMoRate(M_MIN, M_MAX, rate, GR_B);
 		
 		return gr;
+	}
+	
+	public static UncertainBoundedIncrMagFreqDist buildBranchBounds(NSHM27_SeismicityRegions region, EvenlyDiscretizedFunc refMFD) {
+		Preconditions.checkState(refMFD.hasX(M_MIN), "RefMFD doesn't have bin exactly at x=%s", M_MIN);
+		Preconditions.checkState(refMFD.hasX(M_MAX), "RefMFD doesn't have bin exactly at x=%s", M_MAX);
+		IncrementalMagFreqDist pref = Branches.PREFFERRED.build(region, refMFD);
+		IncrementalMagFreqDist upper = Branches.HIGH.build(region, refMFD);
+		IncrementalMagFreqDist lower = Branches.LOW.build(region, refMFD);
+		UncertainBoundedIncrMagFreqDist ret = new UncertainBoundedIncrMagFreqDist(pref, lower, upper, UncertaintyBoundType.CONF_95);
+		ret.setName("Observed, N5="+new DecimalFormat("0.0#").format(Branches.PREFFERRED.getRate(region)));
+		return ret;
 	}
 	
 	@DoesNotAffect(FaultSystemRupSet.SECTS_FILE_NAME)
