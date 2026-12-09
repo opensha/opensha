@@ -250,7 +250,7 @@ public interface NSHM27_VolcanicSeisRateModel extends LogicTreeNode.FixedWeightN
 		}
 
 		public Samples(NSHM27_SeismicityRegions seisReg) {
-			super("Volcanic seismicity rate samples (events/year)", "VolcanicRateSamples", "Sample ", "Sample", "Sample");
+			super("Volcanic seismicity rate samples", "VolcanicRateSamples", "Sample ", "Sample", "Sample");
 			this.seisReg = seisReg;
 		}
 		
