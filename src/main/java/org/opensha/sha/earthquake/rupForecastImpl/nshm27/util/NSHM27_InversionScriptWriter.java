@@ -72,10 +72,10 @@ public class NSHM27_InversionScriptWriter {
 //			int samples = 50000;
 			// 1 << N = 2^N
 //			int samples = 1 << 9; // 512
-//			int samples = 1 << 10; // 1024
+			int samples = 1 << 10; // 1024
 //			int samples = 1 << 11; // 2048
 //			int samples = 1 << 12; // 4096
-			int samples = 1 << 13; // 8192
+//			int samples = 1 << 13; // 8192
 //			int samples = 1 << 14; // 16384
 //			int samples = 1 << 15; // 32768
 			args = new String[] {
@@ -86,8 +86,8 @@ public class NSHM27_InversionScriptWriter {
 					
 					"--hpc-site", HPCConfig.HPCSite.USC_CARC_FMPJ.name(),
 					"--remote-dir", "/project2/scec_608/kmilner/fss_inversions",
-//					"--nodes", "36",
-					"--nodes", "34",
+					"--nodes", "36",
+//					"--nodes", "34",
 //					"--nodes", "18",
 					"--job-time-hours", "48",
 //					"--job-time-hours", "10",

@@ -401,7 +401,7 @@ public abstract class GridSourceList implements GridSourceProvider, ArchivableMo
 		for (int i=0; i<getNumLocations(); i++) {
 			ImmutableList<GriddedRupture> rups = getRuptures(tectonicRegionType, i);
 			for (GriddedRupture rup : rups)
-				if (rup.properties.magnitude < minMag)
+				if (rup.rate > 0d && rup.properties.magnitude < minMag)
 					minMag = rup.properties.magnitude;
 		}
 		return minMag;

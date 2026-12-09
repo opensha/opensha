@@ -431,8 +431,12 @@ public interface MFDGridSourceProvider extends GridSourceProvider {
 			for (int i=0; i<getNumLocations(); i++) {
 				if (tectonicRegionType == null || tectonicRegionType == getTectonicRegionType(i)) {
 					IncrementalMagFreqDist mfd = getMFD(i);
-					if (mfd != null)
-						minMag = Math.min(minMag, mfd.getMinMagWithNonZeroRate());
+					if (mfd != null) {
+						double nodeMin = mfd.getMinMagWithNonZeroRate();
+						// An allocated MFD can have no positive-rate bins.
+						if (Double.isFinite(nodeMin))
+							minMag = Math.min(minMag, nodeMin);
+					}
 				}
 			}
 			return minMag;

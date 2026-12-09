@@ -70,8 +70,10 @@ public class NucleationRatePlot extends AbstractSolutionPlot {
 		List<String> lines = new ArrayList<>();
 		double minMag = gridProv.getMinMag();
 		lines.add("The gridded seismicity model attached to this solution is of type `"
-				+ClassUtils.getClassNameWithoutPackage(gridProv.getClass())+"`, has a spatial resolution of "
-				+(float)gridReg.getSpacing()+" degrees, and a minimum magnitude of "+(float)minMag+".");
+				+ ClassUtils.getClassNameWithoutPackage(gridProv.getClass()) + "` and has a spatial resolution of "
+				+ (float) gridReg.getSpacing() + " degrees."
+				+ (Double.isFinite(minMag) ? " Its minimum magnitude is " + (float) minMag + "."
+						: " It has no positive-rate gridded ruptures."));
 		lines.add("");
 		double minCommonMag = gridProv.getMinCommonMag();
 		if (minCommonMag > minMag)
@@ -148,7 +150,11 @@ public class NucleationRatePlot extends AbstractSolutionPlot {
 					lines.add(getSubHeading()+" "+trt.toString());
 				lines.add(topLink); lines.add("");
 				if (trt != null && minCommonMag > minMag) {
-					lines.add("The minimum magnitude for "+trt.toString()+" sources is M"+(float)gridProv.getMinMag(trt)+".");
+					double trtMin = gridProv.getMinMag(trt);
+					if (Double.isFinite(trtMin))
+						lines.add("The minimum magnitude for " + trt + " sources is M" + (float) trtMin + ".");
+					else
+						lines.add("There are no positive-rate " + trt + " gridded ruptures.");
 					lines.add("");
 				}
 			}

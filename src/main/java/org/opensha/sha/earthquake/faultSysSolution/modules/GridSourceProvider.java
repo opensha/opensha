@@ -139,28 +139,30 @@ public interface GridSourceProvider extends OpenSHA_Module, BranchAverageableMod
 	public Set<TectonicRegionType> getTectonicRegionTypes();
 	
 	/**
-	 * @return minimum magnitude supplied by this grid source provider
+	 * @return minimum magnitude with a positive rate, or positive infinity if there are no positive rates
 	 */
 	public double getMinMag();
 	
 	/**
 	 * @param tectonicRegionType
-	 * @return minimum magnitude supplied by this grid source provider for the given tectonic regime
+	 * @return minimum magnitude with a positive rate for the given regime, or positive infinity if none exists
 	 */
 	public double getMinMag(TectonicRegionType tectonicRegionType);
 	
 	/**
-	 * 
-	 * @return
+	 * @return the largest minimum magnitude among regimes with positive rates, or positive infinity if none exist
 	 */
 	public default double getMinCommonMag() {
 		Set<TectonicRegionType> trts = getTectonicRegionTypes();
 		if (trts == null || trts.size() < 2)
 			return getMinMag();
 		double maxMin = Double.NEGATIVE_INFINITY;
-		for (TectonicRegionType trt : trts)
-			maxMin = Math.max(maxMin, getMinMag(trt));
-		return maxMin;
+		for (TectonicRegionType trt : trts) {
+			double trtMin = getMinMag(trt);
+			if (Double.isFinite(trtMin))
+				maxMin = Math.max(maxMin, trtMin);
+		}
+		return Double.isFinite(maxMin) ? maxMin : Double.POSITIVE_INFINITY;
 	}
 
 	/**
