@@ -118,6 +118,21 @@ public class GMT_RenderArgumentsTest {
 				() -> GMT_RenderArguments.validateGridWork((long) ServletWorkLimits.TOTAL_GRID_CELLS + 1));
 	}
 
+	@Test(timeout = 5000)
+	public void rejectsRegionsThatCollapseOnTheBaseGrid() {
+		GMT_Map map = newMap();
+		map.setGriddedDataInc(3d);
+		GMT_MapException error = assertThrows(GMT_MapException.class,
+				() -> new GMT_MapGenerator().getGMT_ScriptLines(map, temp.getRoot().getAbsolutePath()));
+		assertTrue(error.getMessage().contains("base grid alignment"));
+	}
+
+	@Test
+	public void preservesTickIntervalsForOrdinaryRegions() throws GMT_MapException {
+		var script = new GMT_MapGenerator().getGMT_ScriptLines(newMap(), temp.getRoot().getAbsolutePath());
+		assertTrue(script.stream().anyMatch(line -> line.startsWith("${GMT_PATH}psbasemap -B0.5/0.5")));
+	}
+
 	private static GMT_Map newMap() {
 		Region region = new Region(new Location(34, -118), new Location(35, -117));
 		GMT_Map map = new GMT_Map(region, null, 0.1, GMT_CPT_Files.MAX_SPECTRUM.getFileName());

@@ -8,6 +8,7 @@ import static org.junit.Assume.assumeTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -66,5 +67,25 @@ public class RunScriptTest {
 		IOException error = assertThrows(IOException.class,
 				() -> RunScript.runScriptChecked(1, bash.toString(), script.toString()));
 		assertTrue(error.getMessage().contains("time limit"));
+	}
+
+	@Test(timeout = 10000)
+	public void scriptUsesTheRenderTimeRemaining() throws IOException {
+		assumeTrue(Files.isExecutable(Path.of("/bin/bash")));
+		Path script = temp.newFile("render.sh").toPath();
+		Files.writeString(script, "touch \"$(dirname -- \"$0\")/started\"\nsleep 30\n");
+		ServletRenderDeadline deadline = ServletRenderDeadline.start(Duration.ofSeconds(3));
+
+		IOException error = assertThrows(IOException.class, () -> deadline.runScript(script));
+		assertTrue(error.getMessage().contains("time limit"));
+		assertTrue(Files.exists(script.resolveSibling("started")));
+	}
+
+	@Test
+	public void rejectsAnExpiredRenderBeforeStartingTheScript() {
+		ServletRenderDeadline expired = ServletRenderDeadline.start(Duration.ZERO);
+		assertThrows(IOException.class, expired::check);
+		IOException error = assertThrows(IOException.class, () -> expired.runScript(Path.of("render.sh")));
+		assertTrue(error.getMessage().contains("Too little time remains"));
 	}
 }
