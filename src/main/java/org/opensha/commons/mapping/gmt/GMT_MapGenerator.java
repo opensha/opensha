@@ -866,37 +866,34 @@ public class GMT_MapGenerator implements SecureMapGenerator, Serializable {
 		return Math.ceil(target/test)*test;
 	}
 
-	// this computes a nice map tick intervale
-	private double getNiceMapTickInterval(double minLat,double maxLat,double minLon,double maxLon) {
+	private static void validateAlignedBounds(double minLat, double maxLat, double minLon, double maxLon,
+			String grid) throws GMT_MapException {
+		// Map scripts write these bounds as floats. Both axes must remain ordered at that precision.
+		if (!validAlignedAxis((float) minLat, (float) maxLat) || !validAlignedAxis((float) minLon, (float) maxLon))
+			throw new GMT_MapException("Map region has no usable extent after " + grid
+					+ " grid alignment. Expand the region or choose a finer grid.");
+	}
 
-		double diff, niceTick=Double.NaN;
+	private static boolean validAlignedAxis(float min, float max) {
+		return Float.isFinite(min) && Float.isFinite(max) && min < max;
+	}
 
-		// find the minimum range
-		if( maxLat-minLat < maxLon-minLon)
-			diff = maxLat-minLat;
-		else
-			diff = maxLon-minLon;
+	private double getNiceMapTickInterval(double minLat, double maxLat, double minLon, double maxLon)
+			throws GMT_MapException {
+		double halfSpan = Math.min(maxLat - minLat, maxLon - minLon) / 2;
+		if (!Double.isFinite(halfSpan) || halfSpan <= 0)
+			throw new GMT_MapException("Map tick interval requires a finite, positive map extent.");
 
-		// now divide this by two to ensureat least two labeled segments
-		diff /= 2;
-
-		// now find the first nice value below this one
-		boolean finished = false;
-		double fact = 100;
-		while(!finished) {
-
-			if((niceTick=1.0*fact) <= diff)
-				finished = true;
-			else if((niceTick=0.5*fact) <= diff)
-				finished = true;
-			else if((niceTick=0.25*fact) <= diff)
-				finished = true;
-			else
-				fact /= 10.0;
-
+		// Preserve the usual 1, 0.5, 0.25 sequence while a positive float tick is representable.
+		for (double factor = 100; (float) factor > 0; factor /= 10) {
+			if (factor <= halfSpan)
+				return (float) factor;
+			if (0.5 * factor <= halfSpan && (float) (0.5 * factor) > 0)
+				return (float) (0.5 * factor);
+			if (0.25 * factor <= halfSpan && (float) (0.25 * factor) > 0)
+				return (float) (0.25 * factor);
 		}
-		return (double) ((float) niceTick);
-
+		throw new GMT_MapException("Map extent is too small for a positive tick interval.");
 	}
 
 	public GriddedRegion getEvenlyGriddedGeographicRegion() {
@@ -936,6 +933,7 @@ public class GMT_MapGenerator implements SecureMapGenerator, Serializable {
 		// adjust the max lat and lon to be an exact increment (needed for xyz2grd)
 		double maxLat = Math.rint(((maxTempLat-minLat)/gridSpacing))*gridSpacing +minLat;
 		double maxLon = Math.rint(((maxTempLon-minLon)/gridSpacing))*gridSpacing +minLon;
+		validateAlignedBounds(minLat, maxLat, minLon, maxLon, "base");
 
 		String region = " -R" + minLon + "/" + maxLon + "/" + minLat + "/" + maxLat+" ";
 		if(D) System.out.println(C+" region = "+region);
@@ -1042,6 +1040,7 @@ public class GMT_MapGenerator implements SecureMapGenerator, Serializable {
 			minLon = tempNum*gridSpacing+(-126);
 			maxLat = Math.floor(((maxLat-minLat)/gridSpacing))*gridSpacing +minLat;
 			maxLon = Math.floor(((maxLon-minLon)/gridSpacing))*gridSpacing +minLon;
+			validateAlignedBounds(minLat, maxLat, minLon, maxLon, "topographic");
 			region = " -R" + minLon + "/" + maxLon + "/" + minLat + "/" + maxLat + " ";
 
 			String hiResFile = fileName+"HiResData.grd";
@@ -1285,6 +1284,7 @@ public class GMT_MapGenerator implements SecureMapGenerator, Serializable {
 		// adjust the max lat and lon to be an exact increment (needed for xyz2grd)
 		double maxLat = Math.rint(((maxTempLat-minLat)/gridSpacing))*gridSpacing +minLat;
 		double maxLon = Math.rint(((maxTempLon-minLon)/gridSpacing))*gridSpacing +minLon;
+		validateAlignedBounds(minLat, maxLat, minLon, maxLon, "base");
 
 		String region = " -R" + (float)minLon + "/" + (float)maxLon + "/" + (float)minLat + "/" + (float)maxLat+" ";
 		if(D) System.out.println(C+" region = "+region);
@@ -1504,6 +1504,7 @@ public class GMT_MapGenerator implements SecureMapGenerator, Serializable {
 					minLon = tempNum*gridSpacing+(topoFile.region().getMinLon());
 					maxLat = Math.floor(((maxLat-minLat)/gridSpacing))*gridSpacing +minLat;
 					maxLon = Math.floor(((maxLon-minLon)/gridSpacing))*gridSpacing +minLon;
+					validateAlignedBounds(minLat, maxLat, minLon, maxLon, "topographic");
 					region = " -R" + (float)minLon + "/" + (float)maxLon + "/" + (float)minLat + "/" + (float)maxLat + " ";
 
 					hiResFile = tempFilePrefix+"HiResData.grd";
