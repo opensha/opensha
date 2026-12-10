@@ -17,7 +17,7 @@ import javax.servlet.http.HttpServletResponse;
 import org.opensha.commons.mapping.servlet.GMT_MapGeneratorServlet;
 import org.opensha.commons.mapping.servlet.GMT_RenderSlot;
 import org.opensha.commons.util.FileUtils;
-import org.opensha.commons.util.RunScript;
+import org.opensha.commons.util.ServletRenderDeadline;
 import org.opensha.commons.util.ServletObjectInput;
 import org.opensha.commons.util.ServletRequestPolicies;
 import org.opensha.sha.calc.disaggregation.DisaggregationCalculator;
@@ -79,16 +79,20 @@ extends HttpServlet {
 
 	private static String renderPlot(DisaggregationPlotData data, String metadata) throws IOException {
 		try (GMT_RenderSlot slot = GMT_RenderSlot.acquire()) {
+			ServletRenderDeadline deadline = ServletRenderDeadline.start();
 			File newDir = GMT_MapGeneratorServlet.createUniqueDir(GMT_DATA_DIR);
 			Path scriptFile = newDir.toPath().resolve(GMT_SCRIPT_FILE);
 			List<String> script = DisaggregationCalculator.createGMTScriptForDisaggregationPlot(
 					data, newDir.getAbsolutePath());
+			deadline.check();
 			Files.write(scriptFile, script, Charset.defaultCharset(), StandardOpenOption.CREATE_NEW,
 					StandardOpenOption.WRITE);
 			Files.writeString(newDir.toPath().resolve(METADATA_FILE_NAME), " " + metadata + "\n",
 					Charset.defaultCharset(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-			RunScript.runScriptChecked("/bin/bash", scriptFile.toAbsolutePath().toString());
+			deadline.runScript(scriptFile);
+			deadline.check();
 			FileUtils.createZipFile(newDir.getAbsolutePath());
+			deadline.check();
 			return GMT_URL_PATH + newDir.getName() + "/";
 		}
 	}
