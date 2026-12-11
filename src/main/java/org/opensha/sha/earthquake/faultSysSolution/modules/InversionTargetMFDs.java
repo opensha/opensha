@@ -6,17 +6,16 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
-import java.util.zip.ZipOutputStream;
+import java.util.function.Function;
 
 import org.opensha.commons.data.CSVFile;
 import org.opensha.commons.data.function.EvenlyDiscretizedFunc;
-import org.opensha.commons.data.uncertainty.UncertainBoundedDiscretizedFunc;
 import org.opensha.commons.data.uncertainty.UncertainBoundedIncrMagFreqDist;
 import org.opensha.commons.data.uncertainty.UncertainIncrMagFreqDist;
 import org.opensha.commons.data.uncertainty.UncertaintyBoundType;
+import org.opensha.commons.geo.Region;
 import org.opensha.commons.util.io.archive.ArchiveInput;
 import org.opensha.commons.util.io.archive.ArchiveOutput;
 import org.opensha.commons.util.modules.ArchivableModule;
@@ -641,44 +640,35 @@ BranchAverageableModule<InversionTargetMFDs>, MergeableRuptureModule<InversionTa
 	@Override
 	public InversionTargetMFDs getForMergedRuptureSet(FaultSystemRupSet mergedRupSet, MergedRupSetMappings mappings,
 			List<InversionTargetMFDs> originalModules) {
-		UncertAwareMFDSummation totalRegionalMFD = new UncertAwareMFDSummation();
-		UncertAwareMFDSummation onFaultSupraSeisMFD = new UncertAwareMFDSummation();
-		UncertAwareMFDSummation onFaultSubSeisMFD = new UncertAwareMFDSummation();
-		UncertAwareMFDSummation trulyOffFaultMFD = new UncertAwareMFDSummation();
-		
-		int numSections = mergedRupSet.getNumSections();
-		MFDListBuilder mfdConstraints = new MFDListBuilder(numSections);
-		MFDListBuilder subSeismoOnFaultMFDsList = new MFDListBuilder(numSections);
-		MFDListBuilder supraSeisOnFaultNuclMFDs = new MFDListBuilder(numSections);
-		
-		for (int i=0; i<originalModules.size(); i++) {
-			InversionTargetMFDs target = originalModules.get(i);
-			totalRegionalMFD.add(target.getTotalRegionalMFD());
-			onFaultSupraSeisMFD.add(target.getTotalOnFaultSupraSeisMFD());
-			onFaultSubSeisMFD.add(target.getTotalOnFaultSubSeisMFD());
-			trulyOffFaultMFD.add(target.getTrulyOffFaultMFD());
-			
-			List<? extends IncrementalMagFreqDist> myMFDConstraints = target.getMFD_Constraints();
-			SubSeismoOnFaultMFDs mySubSeismoOnFaultMFDs = target.getOnFaultSubSeisMFDs();
-			List<? extends IncrementalMagFreqDist> mySupraSeisOnFaultNuclMFDs = target.getOnFaultSupraSeisNucleationMFDs();
-			
-			for (int origSectIndex : mappings.getSectMappingsOldToNew(i).keySet()) {
-				int newSectIndex = mappings.getNewSectIndex(i, origSectIndex);
+		for (InversionTargetMFDs target : originalModules)
+			if (target == null)
+				return null;
 
-				if (myMFDConstraints != null)
-					mfdConstraints.set(newSectIndex, myMFDConstraints.get(origSectIndex));
-				if (mySubSeismoOnFaultMFDs != null)
-					subSeismoOnFaultMFDsList.set(newSectIndex, mySubSeismoOnFaultMFDs.get(origSectIndex));
-				if (mySupraSeisOnFaultNuclMFDs != null)
-					supraSeisOnFaultNuclMFDs.set(newSectIndex, mySupraSeisOnFaultNuclMFDs.get(origSectIndex));
-			}
+		IncrementalMagFreqDist totalRegionalMFD = sumMFDs(originalModules.stream()
+				.map(InversionTargetMFDs::getTotalRegionalMFD).toList());
+		IncrementalMagFreqDist onFaultSupraSeisMFD = sumMFDs(originalModules.stream()
+				.map(InversionTargetMFDs::getTotalOnFaultSupraSeisMFD).toList());
+		IncrementalMagFreqDist onFaultSubSeisMFD = sumMFDs(originalModules.stream()
+				.map(InversionTargetMFDs::getTotalOnFaultSubSeisMFD).toList());
+		IncrementalMagFreqDist trulyOffFaultMFD = sumMFDs(originalModules.stream()
+				.map(InversionTargetMFDs::getTrulyOffFaultMFD).toList());
+		List<IncrementalMagFreqDist> mfdConstraints = mergeMFDConstraints(originalModules);
+
+		int numSections = mergedRupSet.getNumSections();
+		List<IncrementalMagFreqDist> supraSeisOnFaultNuclMFDs = mergeSectionMFDs(numSections, mappings, originalModules,
+				InversionTargetMFDs::getOnFaultSupraSeisNucleationMFDs);
+		SubSeismoOnFaultMFDs subSeisOnFaultMFDs = null;
+		if (onFaultSubSeisMFD != null) {
+			List<IncrementalMagFreqDist> subSeisMFDs = mergeSectionMFDs(numSections, mappings, originalModules, target -> {
+				SubSeismoOnFaultMFDs subSeismo = target.getOnFaultSubSeisMFDs();
+				return subSeismo == null ? null : subSeismo.getAll();
+			});
+			if (subSeisMFDs != null)
+				subSeisOnFaultMFDs = new SubSeismoOnFaultMFDs(subSeisMFDs);
 		}
-		
-		SubSeismoOnFaultMFDs subSeisOnFaultMFDs = subSeismoOnFaultMFDsList == null ?
-				null : new SubSeismoOnFaultMFDs(subSeismoOnFaultMFDsList.get());
-		 
-		return new Precomputed(mergedRupSet, totalRegionalMFD.get(), onFaultSupraSeisMFD.get(), onFaultSubSeisMFD.get(),
-				trulyOffFaultMFD.get(), mfdConstraints.get(), subSeisOnFaultMFDs, supraSeisOnFaultNuclMFDs.get());
+
+		return new Precomputed(mergedRupSet, totalRegionalMFD, onFaultSupraSeisMFD, onFaultSubSeisMFD,
+				trulyOffFaultMFD, mfdConstraints, subSeisOnFaultMFDs, supraSeisOnFaultNuclMFDs);
 	}
 	
 	@Override
@@ -686,73 +676,95 @@ BranchAverageableModule<InversionTargetMFDs>, MergeableRuptureModule<InversionTa
 		return InversionTargetMFDs.class;
 	}
 
-	private static class UncertAwareMFDSummation {
-		
-		private int count = 0;
-		private SummedMagFreqDist pref;
-		private SummedMagFreqDist low;
-		private SummedMagFreqDist high;
-		private UncertaintyBoundType boundType;
-		
-		public void add(IncrementalMagFreqDist mfd) {
-			Preconditions.checkNotNull(mfd);
-			
-			if (count == 0) {
-				pref = new SummedMagFreqDist(mfd.getMinX(), mfd.getMaxX(), mfd.size());
-				if (mfd instanceof UncertainBoundedIncrMagFreqDist) {
-					low = new SummedMagFreqDist(mfd.getMinX(), mfd.getMaxX(), mfd.size());
-					high = new SummedMagFreqDist(mfd.getMinX(), mfd.getMaxX(), mfd.size());
-					boundType = ((UncertainBoundedIncrMagFreqDist)mfd).getBoundType();
-				}
-			} else {
-				Preconditions.checkState(EvenlyDiscretizedFunc.areXValuesIdentical(mfd, pref));
-			}
-			
-			if (low != null && high != null && mfd instanceof UncertainBoundedIncrMagFreqDist) {
-				UncertainBoundedIncrMagFreqDist uncertMFD = (UncertainBoundedIncrMagFreqDist)mfd;
-				Preconditions.checkState(boundType == uncertMFD.getBoundType());
-				low.addIncrementalMagFreqDist(uncertMFD.getLower());
-				high.addIncrementalMagFreqDist(uncertMFD.getUpper());
-			} else {
-				low = null;
-				high = null;
-			}
-			pref.addIncrementalMagFreqDist(mfd);
+	private static List<IncrementalMagFreqDist> mergeSectionMFDs(int numSections, MergedRupSetMappings mappings,
+			List<InversionTargetMFDs> originalModules,
+			Function<InversionTargetMFDs, List<? extends IncrementalMagFreqDist>> getSectionMFDs) {
+		List<IncrementalMagFreqDist> merged = new ArrayList<>(Collections.nCopies(numSections, null));
+		for (int i=0; i<originalModules.size(); i++) {
+			List<? extends IncrementalMagFreqDist> sectionMFDs = getSectionMFDs.apply(originalModules.get(i));
+			if (sectionMFDs == null)
+				return null;
+			var sectionMappings = mappings.getSectMappingsOldToNew(i);
+			Preconditions.checkState(sectionMFDs.size() == sectionMappings.size(), "Expected one MFD per input section");
+			sectionMappings.forEach((oldIndex, newIndex) -> merged.set(newIndex, sectionMFDs.get(oldIndex)));
 		}
-		
-		public IncrementalMagFreqDist get() {
-			if (low == null)
-				return pref;
-			return new UncertainBoundedIncrMagFreqDist(pref, low, high, boundType);
-		}
-		
-	}
-	
-	private static class MFDListBuilder {
-		
-		private int numSections;
-		
-		private List<IncrementalMagFreqDist> mfds;
-
-		public MFDListBuilder(int numSections) {
-			this.numSections = numSections;
-		}
-		
-		public void set(int index, IncrementalMagFreqDist mfd) {
-			if (mfd != null) {
-				if (mfds != null) {
-					mfds = new ArrayList<>(numSections);
-					for (int i=0; i<numSections; i++)
-						mfds.add(null);
-				}
-				mfds.set(index, mfd);
-			}
-		}
-		
-		public List<? extends IncrementalMagFreqDist> get() {
-			return mfds;
-		}
-		
+		return merged.contains(null) ? null : merged;
 	}
 
+	private static List<IncrementalMagFreqDist> mergeMFDConstraints(List<InversionTargetMFDs> originalModules) {
+		List<IncrementalMagFreqDist> merged = new ArrayList<>();
+		List<? extends IncrementalMagFreqDist> firstConstraints = originalModules.get(0).getMFD_Constraints();
+		if (firstConstraints == null)
+			return merged;
+		// A constraint applies to all ruptures in its region (or all ruptures if the region is null).
+		// Each input must supply a unique target for that scope to build a constraint for the merged set.
+		for (IncrementalMagFreqDist firstConstraint : firstConstraints) {
+			Region region = firstConstraint.getRegion();
+			List<IncrementalMagFreqDist> matching = new ArrayList<>(originalModules.size());
+			for (InversionTargetMFDs original : originalModules) {
+				IncrementalMagFreqDist match = findConstraint(original.getMFD_Constraints(), region);
+				if (match == null)
+					break;
+				matching.add(match);
+			}
+			if (matching.size() == originalModules.size()) {
+				IncrementalMagFreqDist sum = sumMFDs(matching);
+				sum.setRegion(region);
+				merged.add(sum);
+			}
+		}
+		return merged;
+	}
+
+	private static IncrementalMagFreqDist findConstraint(List<? extends IncrementalMagFreqDist> constraints, Region region) {
+		if (constraints == null)
+			return null;
+		IncrementalMagFreqDist match = null;
+		for (IncrementalMagFreqDist constraint : constraints) {
+			Region candidate = constraint.getRegion();
+			if (region == null ? candidate == null : candidate != null && region.equalsRegion(candidate)) {
+				if (match != null)
+					return null;
+				match = constraint;
+			}
+		}
+		return match;
+	}
+
+	private static IncrementalMagFreqDist sumMFDs(List<? extends IncrementalMagFreqDist> mfds) {
+		IncrementalMagFreqDist reference = mfds.get(0);
+		// Leave a total unset if any input has no target for it.
+		for (IncrementalMagFreqDist mfd : mfds) {
+			if (mfd == null)
+				return null;
+			if (mfd.size() > reference.size())
+				reference = mfd;
+		}
+		SummedMagFreqDist mean = new SummedMagFreqDist(reference.getMinX(), reference.size(), reference.getDelta());
+		SummedMagFreqDist lower = null;
+		SummedMagFreqDist upper = null;
+		UncertaintyBoundType boundType = null;
+		// Add like bounds to retain the envelope when every input supplies compatible bounds.
+		if (reference instanceof UncertainBoundedIncrMagFreqDist bounded) {
+			lower = new SummedMagFreqDist(mean.getMinX(), mean.size(), mean.getDelta());
+			upper = new SummedMagFreqDist(mean.getMinX(), mean.size(), mean.getDelta());
+			boundType = bounded.getBoundType();
+		}
+		for (IncrementalMagFreqDist mfd : mfds) {
+			Preconditions.checkState((float)mfd.getMinX() == (float)mean.getMinX()
+					&& (mfd.size() == 1 || (float)mfd.getDelta() == (float)mean.getDelta()),
+					"Cannot sum MFDs with different magnitude binning");
+			mean.addIncrementalMagFreqDist(mfd);
+			if (lower != null) {
+				if (mfd instanceof UncertainBoundedIncrMagFreqDist bounded && bounded.getBoundType() == boundType) {
+					lower.addIncrementalMagFreqDist(bounded.getLower());
+					upper.addIncrementalMagFreqDist(bounded.getUpper());
+				} else {
+					lower = null;
+					upper = null;
+				}
+			}
+		}
+		return lower == null ? mean : new UncertainBoundedIncrMagFreqDist(mean, lower, upper, boundType);
+	}
 }
