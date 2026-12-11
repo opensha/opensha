@@ -153,6 +153,15 @@ public interface FaultSection extends Named, XMLSaveable, Cloneable {
 	public default FaultTrace getLowerFaultTrace() {
 		return null;
 	}
+
+	/**
+	 * Returns the traces that define this section in order from shallowest to deepest.
+	 * The upper trace is first. If a lower trace is supplied, it is last.
+	 */
+	public default List<FaultTrace> getFaultTraces() {
+		FaultTrace lower = getLowerFaultTrace();
+		return lower == null ? List.of(getFaultTrace()) : List.of(getFaultTrace(), lower);
+	}
 	
 	/**
 	 * This returns the section ID 
@@ -453,42 +462,34 @@ public interface FaultSection extends Named, XMLSaveable, Cloneable {
 	}
 	
 	public static class ApproxEvenlyGriddedSurfaceCache {
-		
-		double lastGridSpacing = Double.NaN; 
-		boolean lastAseisReducesArea;
-		private ApproxEvenlyGriddedSurface approxGriddedSurface = null;
-		private FaultSection sect;
-		private FaultTrace lowerTrace;
-		
+		private double lastGridSpacing = Double.NaN;
+		private double lastAseismicFactor = Double.NaN;
+		private ApproxEvenlyGriddedSurface approxGriddedSurface;
+		private final FaultSection sect;
+		private final List<FaultTrace> traces;
+
 		public ApproxEvenlyGriddedSurfaceCache(FaultSection sect, FaultTrace lowerTrace) {
-			this.sect = sect;
-			this.lowerTrace = lowerTrace;
+			this(sect, List.of(sect.getFaultTrace(), lowerTrace));
 		}
-		
-		/**
-		 * This returns a StirlingGriddedSurface with the specified grid spacing, where aseismicSlipFactor
-		 * is applied as a reduction of down-dip-width (an increase of the upper seis depth).
-		 * @param gridSpacing
-		 * @param preserveGridSpacingExactly - if false, this will decrease the grid spacing to fit the length 
-		 * and ddw exactly (otherwise trimming occurs)
-		 * @return
-		 */
+
+		ApproxEvenlyGriddedSurfaceCache(FaultSection sect, List<FaultTrace> traces) {
+			this.sect = sect;
+			this.traces = List.copyOf(traces);
+		}
+
+		/** Get the surface at the requested spacing, optionally trimming its aseismic area. */
 		public synchronized ApproxEvenlyGriddedSurface getApproxEvenlyGriddedSurface(
 				double gridSpacing, boolean aseisReducesArea) {
-			// return cached surface?
-			if( (gridSpacing==lastGridSpacing && approxGriddedSurface != null)
-					&& (aseisReducesArea == lastAseisReducesArea)) {
-				return approxGriddedSurface;
-			} else {		// make the surface
-				approxGriddedSurface = new ApproxEvenlyGriddedSurface(sect.getFaultTrace(), lowerTrace,
-						gridSpacing, aseisReducesArea, sect.getAseismicSlipFactor());
-				lastAseisReducesArea = aseisReducesArea;
+			double factor = aseisReducesArea ? sect.getAseismicSlipFactor() : 0d;
+			if (approxGriddedSurface == null || gridSpacing != lastGridSpacing || factor != lastAseismicFactor) {
+				approxGriddedSurface = new ApproxEvenlyGriddedSurface(traces, gridSpacing, aseisReducesArea, factor);
 				lastGridSpacing = gridSpacing;
+				lastAseismicFactor = factor;
 			}
 			return approxGriddedSurface;
 		}
 	}
-	
+
 	public static class QuadSurfaceCache {
 		
 		boolean lastPreserveGridSpacingExactly;

@@ -6,7 +6,9 @@ import org.junit.runners.Suite;
 @RunWith(Suite.class)
 @Suite.SuiteClasses({
 		UniqueRuptureTest.class,
-		SectIDRangeTest.class
+		SectIDRangeTest.class,
+		SectionDistanceAzimuthCalculatorTest.class,
+		org.opensha.sha.earthquake.faultSysSolution.reports.plots.ParentSectionColorTest.class
 	})
 
 public class RuptureUtilTestSuite {

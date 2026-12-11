@@ -15,10 +15,11 @@ public final class ServletWorkLimits {
 	public static final int OVERLAY_POINTS = positive("maxRenderOverlayPoints", 100_000);
 	public static final int PALETTE_ENTRIES = positive("maxRenderPaletteEntries", 4096);
 	public static final int CYBERSHAKE_COMPARISONS = positive("maxCyberShakeComparisons", 500_000_000);
-	public static final int CONCURRENT_RENDERS = positive("maxConcurrentRenders", 5);
+	public static final int CONCURRENT_RENDERS = positive("maxConcurrentRenders", 10);
 	public static final int QUEUED_RENDERS = positive("maxQueuedRenders", 10);
 	public static final int RENDER_WAIT_SECONDS = positive("maxRenderWaitSeconds", 300);
 	public static final int SCRIPT_SECONDS = positive("maxScriptSeconds", 900);
+	public static final int RENDER_SECONDS = positive("maxRenderSeconds", SCRIPT_SECONDS);
 
 	private ServletWorkLimits() {}
 

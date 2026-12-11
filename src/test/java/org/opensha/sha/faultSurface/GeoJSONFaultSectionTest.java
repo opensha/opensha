@@ -13,6 +13,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 import org.opensha.commons.geo.Location;
 import org.opensha.commons.geo.LocationList;
+import org.opensha.commons.geo.LocationUtils;
 import org.opensha.commons.geo.Region;
 import org.opensha.commons.geo.json.Feature;
 import org.opensha.commons.geo.json.FeatureProperties;
@@ -101,6 +102,32 @@ public class GeoJSONFaultSectionTest {
 		sect = GeoJSONFaultSection.fromFeature(feature);
 		for (Location loc : sect.getFaultTrace())
 			assertEquals("Depth was specified, should not have been set to upper depth", customDepth, loc.getDepth(), TOL);
+	}
+
+	@Test
+	public void testProjectLowerTraceForVariableUpperDepth() {
+		Location first = new Location(34d, -118d, 5d);
+		Location last = new Location(34.1, -118d, 6d);
+		Geometry geometry = new Geometry.LineString(first, last);
+		FeatureProperties props = new FeatureProperties();
+		props.set(GeoJSONFaultSection.DIP, 60d);
+		props.set(GeoJSONFaultSection.DIP_DIR, 90d);
+		props.set(GeoJSONFaultSection.UPPER_DEPTH, 5d);
+		props.set(GeoJSONFaultSection.LOW_DEPTH, 15d);
+		props.set(GeoJSONFaultSection.RAKE, 90d);
+		GeoJSONFaultSection section = GeoJSONFaultSection.fromFeature(new Feature(1, geometry, props));
+		assertNull(section.getLowerFaultTrace());
+
+		RuptureSurface surface = section.getFaultSurface(1d, false, false);
+		assertTrue(surface instanceof ApproxEvenlyGriddedSurface);
+		for (boolean firstColumn : new boolean[] { true, false }) {
+			Location upper = firstColumn ? first : last;
+			Location lower = firstColumn ? surface.getFirstLocOnLowerEdge() : surface.getLastLocOnLowerEdge();
+			assertEquals(15d, lower.depth, 1e-10);
+			var offset = LocationUtils.vector(upper, lower);
+			assertEquals(90d, offset.getAzimuth(), 1e-8);
+			assertEquals(60d, Math.toDegrees(Math.atan2(offset.getVertDistance(), offset.getHorzDistance())), 1e-8);
+		}
 	}
 
 	private static void testEquals(FaultSection orig, FaultSection test) {

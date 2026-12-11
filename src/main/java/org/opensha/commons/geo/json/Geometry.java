@@ -42,13 +42,35 @@ public class Geometry {
 	
 	public final GeoJSON_Type type;
 	private boolean serializeZeroDepth;
+	private final boolean allCoordinatesHaveDepths;
 	
 	private Geometry(GeoJSON_Type type, boolean serializeZeroDepth) {
+		this(type, serializeZeroDepth, true);
+	}
+
+	private Geometry(GeoJSON_Type type, List<Coordinates> coords) {
+		this(type, coordsHaveDepths(coords), allCoordsHaveDepths(coords));
+	}
+
+	private Geometry(GeoJSON_Type type, boolean serializeZeroDepth, boolean allCoordinatesHaveDepths) {
 		Preconditions.checkState(GeoJSON_Type.GEOM_TYPES.contains(type), "Type is not a valid geometry type: %s", type);
 		this.type = type;
 		this.serializeZeroDepth = serializeZeroDepth;
+		this.allCoordinatesHaveDepths = allCoordinatesHaveDepths;
 	}
-	
+
+	/**
+	 * Returns whether all positions supplied a third coordinate when read from GeoJSON. For composite geometries,
+	 * this includes every position in every component, including polygon holes.
+	 * Positions supplied as Java {@link Location}s count as having depths, including zero.
+	 * Empty geometries have no missing depths. {@link #setSerializeZeroDepths(boolean)} only controls output.
+	 *
+	 * @return {@code true} if no position is missing a depth
+	 */
+	public boolean hasDepthsForAllCoordinates() {
+		return allCoordinatesHaveDepths;
+	}
+
 	public boolean isSerializeZeroDepths() {
 		return serializeZeroDepth;
 	}
@@ -76,7 +98,7 @@ public class Geometry {
 		}
 		
 		private LineString(List<Coordinates> coords) {
-			super(GeoJSON_Type.LineString, coordsHaveDepths(coords));
+			super(GeoJSON_Type.LineString, coords);
 			
 			line = new LocationList();
 			for (Coordinates coord : coords)
@@ -88,20 +110,23 @@ public class Geometry {
 		
 		public final ImmutableList<LocationList> lines;
 		
-		public MultiLineString(List<LocationList> lines) {
+		public MultiLineString(List<? extends LocationList> lines) {
 			super(GeoJSON_Type.MultiLineString, hasNonZeroDepths(lines));
 			
 			this.lines = ImmutableList.copyOf(lines);
 		}
 		
 		private MultiLineString(Coordinates coords) {
-			super(GeoJSON_Type.MultiLineString, coordsHaveDepths(coords.coords));
+			super(GeoJSON_Type.MultiLineString, coords.coords);
 			
 			ImmutableList.Builder<LocationList> lines = new ImmutableList.Builder<>();
-			for (Coordinates subCoords : coords.coords)
-				lines.add(new LineString(subCoords.coords).line);
+			for (Coordinates subCoords : coords.coords) {
+				Preconditions.checkState(subCoords.coords != null,
+						"MultiLineString expects an array of positions per line");
+				lines.add(deserializePoints(subCoords.coords));
+			}
 			this.lines = lines.build();
-		} 
+		}
 	}
 	
 	public static class Point extends Geometry {
@@ -121,7 +146,7 @@ public class Geometry {
 		}
 		
 		public Point(Coordinates coords) {
-			super(GeoJSON_Type.Point, coords.location.length > 2);
+			super(GeoJSON_Type.Point, coords.location.length > 2, coords.location.length > 2);
 			
 			this.point = coords.toLoc();
 		}
@@ -138,7 +163,7 @@ public class Geometry {
 		}
 		
 		private MultiPoint(List<Coordinates> coords) {
-			super(GeoJSON_Type.MultiPoint, coordsHaveDepths(coords));
+			super(GeoJSON_Type.MultiPoint, coords);
 			
 			points = new LocationList();
 			for (Coordinates coord : coords)
@@ -185,7 +210,7 @@ public class Geometry {
 		}
 		
 		private Polygon(List<Coordinates> coords) {
-			super(GeoJSON_Type.Polygon, coordsHaveDepths(coords));
+			super(GeoJSON_Type.Polygon, coords);
 			
 			LocationList border = null;
 			List<LocationList> holes = new ArrayList<>();
@@ -223,7 +248,7 @@ public class Geometry {
 		public final ImmutableList<Polygon> polygons;
 		
 		public MultiPolygon(List<Polygon> polygons) { 
-			super(GeoJSON_Type.MultiPolygon, geomsHaveDepths(polygons));
+			super(GeoJSON_Type.MultiPolygon, geomsHaveDepths(polygons), allGeomsHaveDepths(polygons));
 			
 			this.polygons = ImmutableList.copyOf(polygons);
 		}
@@ -249,7 +274,7 @@ public class Geometry {
 		}
 		
 		public GeometryCollection(List<Geometry> geometries) {
-			super(GeoJSON_Type.GeometryCollection, geomsHaveDepths(geometries));
+			super(GeoJSON_Type.GeometryCollection, geomsHaveDepths(geometries), allGeomsHaveDepths(geometries));
 			
 			this.geometries = ImmutableList.copyOf(geometries);
 		}
@@ -266,12 +291,31 @@ public class Geometry {
 		}
 		return false;
 	}
+
+	private static boolean allCoordsHaveDepths(List<Coordinates> coords) {
+		for (Coordinates coord : coords) {
+			if (coord.location == null) {
+				if (!allCoordsHaveDepths(coord.coords))
+					return false;
+			} else if (coord.location.length < 3) {
+				return false;
+			}
+		}
+		return true;
+	}
 	
 	private static boolean geomsHaveDepths(List<? extends Geometry> geometries) {
 		for (Geometry geom : geometries)
 			if (geom.serializeZeroDepth)
 				return true;
 		return false;
+	}
+
+	private static boolean allGeomsHaveDepths(List<? extends Geometry> geometries) {
+		for (Geometry geom : geometries)
+			if (!geom.hasDepthsForAllCoordinates())
+				return false;
+		return true;
 	}
 	
 	private static boolean hasNonZeroDepth(List<Location> locs) {

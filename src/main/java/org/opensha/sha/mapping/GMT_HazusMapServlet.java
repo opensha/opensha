@@ -24,7 +24,7 @@ import org.opensha.commons.mapping.servlet.GMT_MapGeneratorServlet;
 import org.opensha.commons.mapping.servlet.GMT_RenderFiles;
 import org.opensha.commons.mapping.servlet.GMT_RenderSlot;
 import org.opensha.commons.util.FileUtils;
-import org.opensha.commons.util.RunScript;
+import org.opensha.commons.util.ServletRenderDeadline;
 import org.opensha.commons.util.ServerPrefUtils;
 import org.opensha.commons.util.ServletObjectInput;
 import org.opensha.commons.util.ServletRequestPolicies;
@@ -107,23 +107,26 @@ extends HttpServlet {
 	public static String createMap(GMT_MapGenerator gmt, GMT_Map[] maps, String plotDirName, String metadata,
 			String ignoredMetadataFileName) throws IOException, GMT_MapException {
 		try (GMT_RenderSlot slot = GMT_RenderSlot.acquire()) {
+			ServletRenderDeadline deadline = ServletRenderDeadline.start();
 			if (maps == null || maps.length != 4)
 				throw new GMT_MapException("HAZUS requires four map specifications");
 			for (GMT_Map map : maps)
 				GMT_RenderFiles.validateMap(map);
 			GMT_RenderArguments.validateRemoteMaps(maps);
-			return renderMaps(gmt, maps, plotDirName, metadata);
+			return renderMaps(gmt, maps, plotDirName, metadata, deadline);
 		}
 	}
 
-	private static String renderMaps(GMT_MapGenerator gmt, GMT_Map[] maps, String plotDirName, String metadata)
-			throws IOException, GMT_MapException {
+	private static String renderMaps(GMT_MapGenerator gmt, GMT_Map[] maps, String plotDirName, String metadata,
+			ServletRenderDeadline deadline) throws IOException, GMT_MapException {
+		deadline.check();
 		File newDir = GMT_MapGeneratorServlet.createPlotDirectory(GMT_DATA_DIR, plotDirName);
 		plotDirName = newDir.getName();
 
 		ArrayList<String> scriptLines = new ArrayList<>();
 		ArrayList<String> hazusFileNames = new ArrayList<>();
 		for (int i = 0; i < maps.length; i++) {
+			deadline.check();
 			GMT_Map map = maps[i];
 			String imt;
 			String hazusPrefix;
@@ -149,24 +152,30 @@ extends HttpServlet {
 			GMT_MapGeneratorForShakeMaps.addHAZUS_Lines(gmtMapScript, map, imt, hazusPrefix);
 			
 			scriptLines.addAll(gmtMapScript);
-			
+
+			deadline.check();
 			GeoDataSet griddedData = map.getGriddedData();
 			ArbDiscrGeoDataSet.writeXYZFile(griddedData, new File(newDir, map.getXyzFileName()));
 		}
 		
+		deadline.check();
 		Path script = newDir.toPath().resolve(GMT_RenderFiles.SCRIPT_FILE);
 		Files.write(script, scriptLines, Charset.defaultCharset(),
 				StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-		RunScript.runScriptChecked("/bin/bash", script.toAbsolutePath().toString());
+		deadline.runScript(script);
+		deadline.check();
 
 		GMT_RenderFiles.writeHtmlMetadata(newDir.toPath(), metadata);
 
+		deadline.check();
 		// create the Zip file for all the files generated
 		FileUtils.createZipFile(newDir.getAbsolutePath());
 		
+		deadline.check();
 		// create a HAZUS zip file
 		String hazusZipName = newDir + "/HAZUS.zip";
 		FileUtils.createZipFile(hazusZipName, newDir.getAbsolutePath(), hazusFileNames);
+		deadline.check();
 		
 		//URL path to folder where all GMT related files and map data file for this
 		//calculations reside.

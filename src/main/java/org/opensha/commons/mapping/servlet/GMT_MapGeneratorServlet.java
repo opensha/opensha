@@ -24,7 +24,7 @@ import org.opensha.commons.mapping.gmt.GMT_MapGenerator;
 import org.opensha.commons.mapping.gmt.GMT_RenderArguments;
 import org.opensha.commons.mapping.gmt.SecureMapGenerator;
 import org.opensha.commons.util.FileUtils;
-import org.opensha.commons.util.RunScript;
+import org.opensha.commons.util.ServletRenderDeadline;
 import org.opensha.commons.util.ServerPrefUtils;
 import org.opensha.commons.util.ServletObjectInput;
 import org.opensha.commons.util.ServletRequestPolicies;
@@ -146,19 +146,22 @@ extends HttpServlet {
 	public static String createMap(SecureMapGenerator gmt, GMT_Map map, String plotDirName, String metadata,
 			String ignoredMetadataFileName) throws IOException, GMT_MapException {
 		try (GMT_RenderSlot slot = GMT_RenderSlot.acquire()) {
+			ServletRenderDeadline deadline = ServletRenderDeadline.start();
 			GMT_RenderFiles.validateMap(map);
 			GMT_RenderArguments.validateRemoteMap(map);
 			gmt.validateRemoteWork(map);
-			return renderMap(gmt, map, plotDirName, metadata);
+			return renderMap(gmt, map, plotDirName, metadata, deadline);
 		}
 	}
 
-	private static String renderMap(SecureMapGenerator gmt, GMT_Map map, String plotDirName, String metadata)
-			throws IOException, GMT_MapException {
+	private static String renderMap(SecureMapGenerator gmt, GMT_Map map, String plotDirName, String metadata,
+			ServletRenderDeadline deadline) throws IOException, GMT_MapException {
+		deadline.check();
 		File newDir = createPlotDirectory(GMT_DATA_DIR, plotDirName);
 		plotDirName = newDir.getName();
 
 		ArrayList<String> gmtMapScript = gmt.getGMT_ScriptLines(map, newDir.getAbsolutePath());
+		deadline.check();
 
 		//creating the XYZ file from the XYZ file from the XYZ dataSet
 		if (map.getGriddedData() != null) {
@@ -167,11 +170,13 @@ extends HttpServlet {
 			ArbDiscrGeoDataSet.writeXYZFile(griddedData, new File(newDir, map.getXyzFileName()));
 		}
 
+		deadline.check();
 		Path script = newDir.toPath().resolve(GMT_RenderFiles.SCRIPT_FILE);
 		Files.write(script, gmtMapScript, Charset.defaultCharset(),
 				StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
 		System.out.println("Running command GMT for map: " + plotDirName);
-		RunScript.runScriptChecked("/bin/bash", script.toAbsolutePath().toString());
+		deadline.runScript(script);
+		deadline.check();
 
 		if (gmt instanceof GMT_MapGenerator) {
 			GMT_RenderFiles.writeHtmlMetadata(newDir.toPath(), metadata);
@@ -180,9 +185,11 @@ extends HttpServlet {
 					Charset.defaultCharset(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
 		}
 
+		deadline.check();
 		System.out.println("Zipping results for map: "+plotDirName);
 		//create the Zip file for all the files generated
 		FileUtils.createZipFile(newDir.getAbsolutePath());
+		deadline.check();
 		//URL path to folder where all GMT related files and map data file for this
 		//calculations reside.
 		String mapImagePath = GMT_URL_PATH + plotDirName + "/";

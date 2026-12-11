@@ -7,7 +7,10 @@ import org.opensha.sha.faultSurface.cache.TestSurfaceDistanceCaches;
 @RunWith(Suite.class)
 @Suite.SuiteClasses({
 	TestSurfaceDistanceCaches.class,
-	GeoJSONFaultSectionTest.class
+	GeoJSONFaultSectionTest.class,
+	ListricGeoJSONFaultSectionTest.class,
+	ApproxEvenlyGriddedSurfaceTest.class,
+	SurfaceOrderingTest.class
 	})
 
 // TODO add quad surface when finalized

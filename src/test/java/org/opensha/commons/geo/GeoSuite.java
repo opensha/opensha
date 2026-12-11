@@ -2,6 +2,7 @@ package org.opensha.commons.geo;
 
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
+import org.opensha.commons.geo.json.GeometryTest;
 
 @RunWith(Suite.class)
 @Suite.SuiteClasses({
@@ -10,6 +11,7 @@ import org.junit.runners.Suite;
 	LocationListTest.class,
 	LocationTest.class,
 	LocationUtilsTest.class,
+	GeometryTest.class,
 	RegionTest.class
 })
 
