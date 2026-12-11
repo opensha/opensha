@@ -13,7 +13,7 @@ import java.nio.file.Paths;
  * Will not re-download if the data is already present.
  */
 public class CONUS_Downloader extends AbstractGitLabDownloader {
-    private static final String BASE_URL = "https://code.usgs.gov/ghsc/nshmp/nshms/nshm-conus/-/archive/";
+	private static final String ARCHIVE_API_URL = "https://code.usgs.gov/api/v4/projects/6063/repository/archive.zip";
     private static final Logger log = LoggerFactory.getLogger(CONUS_Downloader.class);
 
     /**
@@ -42,7 +42,7 @@ public class CONUS_Downloader extends AbstractGitLabDownloader {
 
     @Override
     protected String getDownloadURL() {
-        return BASE_URL + version.getTag() + "/" + getArchiveName() + "?ref_type=tags&path=site-data";
+		return ARCHIVE_API_URL + "?sha=" + version.getTag() + "&path=site-data";
     }
 
     @Override
