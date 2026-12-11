@@ -13,6 +13,17 @@ import java.nio.file.Paths;
  * Will not re-download if the data is already present.
  */
 public class CONUS_Downloader extends AbstractGitLabDownloader {
+	/**
+	 * The GitLab web archive URL can return a Cloudflare challenge to headless clients.
+	 * The project ID, {@code 6063}, comes from the
+	 * <a href="https://code.usgs.gov/ghsc/nshmp/nshms/nshm-conus">nshm-conus project page</a>.
+	 * <p>
+	 * For another repository, use "Copy project ID" on its GitLab project page and
+	 * substitute that ID in {@code /api/v4/projects/<id>/repository/archive.zip}.
+	 * Set {@code sha} to the tag and {@code path} to the repository-relative subdirectory.
+	 * Verify the download with an unauthenticated GET and check that the ZIP is valid.
+	 * @see <a href="https://docs.gitlab.com/api/repositories/#retrieve-file-archive-from-a-repository">GitLab repository archive API</a>
+	 */
 	private static final String ARCHIVE_API_URL = "https://code.usgs.gov/api/v4/projects/6063/repository/archive.zip";
     private static final Logger log = LoggerFactory.getLogger(CONUS_Downloader.class);
 
