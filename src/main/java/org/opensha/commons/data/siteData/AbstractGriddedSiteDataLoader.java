@@ -82,6 +82,7 @@ public abstract class AbstractGriddedSiteDataLoader extends AbstractSiteData<Dou
 
 		// Download the site data if it hasn't been downloaded already
 		Path siteDataPath = downloader.downloadSiteData();
+		Preconditions.checkNotNull(siteDataPath, "Site data path is null");
 		// Load data into memory
 		try (Stream<Path> csvStream = Files.walk(siteDataPath)) {
 			csvStream.filter(Files::isRegularFile)
