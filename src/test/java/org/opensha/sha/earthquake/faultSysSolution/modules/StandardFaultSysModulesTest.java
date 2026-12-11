@@ -29,6 +29,7 @@ import org.opensha.commons.data.function.ArbitrarilyDiscretizedFunc;
 import org.opensha.commons.data.function.DiscretizedFunc;
 import org.opensha.commons.data.region.CaliforniaRegions;
 import org.opensha.commons.data.uncertainty.BoundedUncertainty;
+import org.opensha.commons.data.uncertainty.UncertainBoundedIncrMagFreqDist;
 import org.opensha.commons.data.uncertainty.UncertaintyBoundType;
 import org.opensha.commons.geo.Location;
 import org.opensha.commons.geo.Region;
@@ -44,6 +45,7 @@ import org.opensha.sha.earthquake.faultSysSolution.RupSetSaveLoadTests;
 import org.opensha.sha.earthquake.faultSysSolution.inversion.constraints.ConstraintWeightingType;
 import org.opensha.sha.earthquake.faultSysSolution.inversion.constraints.impl.UncertainDataConstraint.SectMappedUncertainDataConstraint;
 import org.opensha.sha.earthquake.faultSysSolution.inversion.sa.ConstraintRange;
+import org.opensha.sha.earthquake.faultSysSolution.util.MergedSolutionCreator;
 import org.opensha.sha.faultSurface.FaultSection;
 import org.opensha.sha.magdist.GutenbergRichterMagFreqDist;
 import org.opensha.sha.magdist.IncrementalMagFreqDist;
@@ -159,6 +161,60 @@ public class StandardFaultSysModulesTest {
 		module = new InversionTargetMFDs.Precomputed(demoRupSet, fakeMFD(), fakeMFD(),
 				fakeMFD(), fakeMFD(), constrs, fakeSubSeismoMFDs(), fakeSubSeismoMFDs().getAll());
 		testModuleSerialization(demoRupSet.getArchive(), demoRupSet, module, InversionTargetMFDs.class);
+	}
+
+	@Test
+	public void testMergeInversionTargetMFDs() {
+		var shortTarget = new UncertainBoundedIncrMagFreqDist(mfdWithRates(2, 4),
+				mfdWithRates(1, 3), mfdWithRates(3, 5), UncertaintyBoundType.ONE_SIGMA);
+		var longTarget = new UncertainBoundedIncrMagFreqDist(mfdWithRates(4, 8, 2),
+				mfdWithRates(3, 6, 1), mfdWithRates(6, 10, 4), UncertaintyBoundType.ONE_SIGMA);
+		FaultSystemSolution crustal = solutionWithTargets(shortTarget, null);
+		FaultSystemSolution interfaceSol = solutionWithTargets(longTarget, mfdWithRates(1, 0, 0));
+
+		for (List<FaultSystemSolution> inputs : List.of(List.of(crustal, interfaceSol), List.of(interfaceSol, crustal))) {
+			FaultSystemRupSet merged = MergedSolutionCreator.merge(inputs).getRupSet();
+			InversionTargetMFDs targets = merged.requireModule(InversionTargetMFDs.class);
+			var supra = (UncertainBoundedIncrMagFreqDist)targets.getTotalOnFaultSupraSeisMFD();
+			assertEquals(UncertaintyBoundType.ONE_SIGMA, supra.getBoundType());
+			assertMFDRates(supra, 6, 12, 2);
+			assertMFDRates(supra.getLower(), 4, 9, 1);
+			assertMFDRates(supra.getUpper(), 9, 15, 4);
+			assertEquals(1, targets.getMFD_Constraints().size());
+			assertMFDRates(targets.getMFD_Constraints().get(0), 6, 12, 2);
+			assertNull(targets.getTotalRegionalMFD());
+			assertNull(targets.getTrulyOffFaultMFD());
+			assertNull(targets.getTotalOnFaultSubSeisMFD());
+			assertNull(targets.getOnFaultSubSeisMFDs());
+			var sectionTargets = targets.getOnFaultSupraSeisNucleationMFDs();
+			assertEquals(4, sectionTargets.size());
+			assertEquals(inputs.get(0).getRupSet().requireModule(InversionTargetMFDs.class)
+					.getOnFaultSupraSeisNucleationMFDs(), sectionTargets.subList(0, 2));
+			assertEquals(inputs.get(1).getRupSet().requireModule(InversionTargetMFDs.class)
+					.getOnFaultSupraSeisNucleationMFDs(), sectionTargets.subList(2, 4));
+		}
+	}
+
+	private static FaultSystemSolution solutionWithTargets(IncrementalMagFreqDist supra, IncrementalMagFreqDist sub) {
+		FaultSystemRupSet rupSet = new FaultSystemRupSet(demoRupSet.getFaultSectionDataList().subList(0, 2),
+				List.of(List.of(0, 1)), new double[] {5.15}, new double[] {0}, new double[] {1e6}, new double[] {1e3});
+		SubSeismoOnFaultMFDs subSections = sub == null ? null : new SubSeismoOnFaultMFDs(List.of(sub, sub));
+		rupSet.addModule(new InversionTargetMFDs.Precomputed(rupSet, null, supra, sub, null,
+				List.of(supra), subSections, List.of(supra, supra)));
+		return new FaultSystemSolution(rupSet, new double[] {1});
+	}
+
+	private static IncrementalMagFreqDist mfdWithRates(double... rates) {
+		IncrementalMagFreqDist mfd = new IncrementalMagFreqDist(5.05, rates.length, 0.1);
+		for (int i=0; i<rates.length; i++)
+			mfd.set(i, rates[i]);
+		return mfd;
+	}
+
+	private static void assertMFDRates(IncrementalMagFreqDist mfd, double... rates) {
+		assertEquals(rates.length, mfd.size());
+		for (int i=0; i<rates.length; i++)
+			assertEquals("Magnitude bin " + i, rates[i], mfd.getY(i), 0d);
 	}
 	
 	private static IncrementalMagFreqDist fakeMFD() {
