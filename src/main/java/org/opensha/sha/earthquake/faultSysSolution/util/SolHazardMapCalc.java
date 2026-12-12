@@ -178,20 +178,22 @@ public class SolHazardMapCalc {
 	public static ReturnPeriods[] MAP_RPS = { ReturnPeriods.TWO_IN_50, ReturnPeriods.TEN_IN_50 };
 	
 	public enum ReturnPeriods {
-		TWO_IN_50(0.02, 50d, "2% in 50 year"),
-		TEN_IN_50(0.1, 50d, "10% in 50 year"),
-		FORTY_IN_50(0.4, 50d, "40% in 50 year");
+		TWO_IN_50(0.02, 50d, "2% in 50 year", "2in50"),
+		TEN_IN_50(0.1, 50d, "10% in 50 year", "10in50"),
+		FORTY_IN_50(0.4, 50d, "40% in 50 year", "40in50");
 		
 		public final double refProb;
 		public final double refDuration;
 		public final String label;
+		public final String shortLabel;
 		public final double oneYearProb;
 		public final double returnPeriod;
 
-		private ReturnPeriods(double refProb, double refDuration, String label) {
+		private ReturnPeriods(double refProb, double refDuration, String label, String shortLabel) {
 			this.refProb = refProb;
 			this.refDuration = refDuration;
 			this.label = label;
+			this.shortLabel = shortLabel;
 			this.oneYearProb = ReturnPeriodUtils.calcExceedanceProb(refProb, refDuration, 1d);
 			this.returnPeriod = ReturnPeriodUtils.calcReturnPeriod(refProb, refDuration);
 		}
