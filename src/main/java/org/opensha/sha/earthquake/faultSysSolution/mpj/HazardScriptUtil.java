@@ -18,8 +18,16 @@ final class HazardScriptUtil {
 
 	static HazardArgs buildLogicTreeHazardArgs(File localDir, HazardConfig hazard, LogicTree<LogicTreeNode> logicTree,
 			String analysisTreePath, String resultsPath) throws IOException {
+		return buildLogicTreeHazardArgs(localDir, hazard, logicTree, resultsPath + ".zip", null,
+				analysisTreePath, resultsPath);
+	}
+
+	static HazardArgs buildLogicTreeHazardArgs(File localDir, HazardConfig hazard, LogicTree<LogicTreeNode> logicTree,
+			String inputPath, String logicTreePath, String analysisTreePath, String resultsPath) throws IOException {
 		StringBuilder args = new StringBuilder();
-		appendArg(args, "--input-file", resultsPath+".zip");
+		appendArg(args, "--input-file", inputPath);
+		if (logicTreePath != null)
+			appendArg(args, "--logic-tree", logicTreePath);
 		if (analysisTreePath != null)
 			appendArg(args, "--analysis-logic-tree", analysisTreePath);
 		appendArg(args, "--output-dir", resultsPath);
