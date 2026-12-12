@@ -102,13 +102,18 @@ public class SeismicityRateFileLoader {
 	public static class Direct extends RateRecord {
 		public final EvenlyDiscretizedFunc incrementalDist;
 		public final EvenlyDiscretizedFunc cumulativeDist;
+		public final EvenlyDiscretizedFunc incrementalCounts;
+		public final EvenlyDiscretizedFunc cumulativeCounts;
 		public final double maxObsIncrMag, maxObsCmlMag, nObs;
 		
 		public Direct(double M1, EvenlyDiscretizedFunc incrementalDist, EvenlyDiscretizedFunc cumulativeDist,
+				EvenlyDiscretizedFunc incrementalCounts, EvenlyDiscretizedFunc cumulativeCounts,
 				double maxObsIncrMag, double maxObsCmlMag, double nObs, double quantile, boolean mean) {
 			super(RateType.DIRECT, M1, cumulativeDist.getY(cumulativeDist.getClosestXIndex(M1)), quantile, mean);
 			this.incrementalDist = incrementalDist;
 			this.cumulativeDist = cumulativeDist;
+			this.incrementalCounts = incrementalCounts;
+			this.cumulativeCounts = cumulativeCounts;
 			this.maxObsIncrMag = maxObsIncrMag;
 			this.maxObsCmlMag = maxObsCmlMag;
 			this.nObs = nObs;
@@ -120,7 +125,8 @@ public class SeismicityRateFileLoader {
 			EvenlyDiscretizedFunc scaledCml = cumulativeDist.deepClone();
 			scaledIncr.scale(scalar);
 			scaledCml.scale(scalar);
-			return new Direct(M1, scaledIncr, scaledCml, maxObsIncrMag, maxObsCmlMag, nObs*scalar, quantile, mean);
+			return new Direct(M1, scaledIncr, scaledCml, incrementalCounts, cumulativeCounts,
+					maxObsIncrMag, maxObsCmlMag, nObs*scalar, quantile, mean);
 		}
 	}
 	
@@ -483,6 +489,8 @@ public class SeismicityRateFileLoader {
 				double mag2 = csv.getDouble(row+1, 0);
 				Preconditions.checkState(mag2 > mag1);
 				double delta = mag2-mag1;
+				EvenlyDiscretizedFunc incrCountFunc = new EvenlyDiscretizedFunc(mag1+0.5*delta, nMagnitudes, delta);
+				EvenlyDiscretizedFunc cmlCountFunc = new EvenlyDiscretizedFunc(mag1, nMagnitudes, delta);
 				EvenlyDiscretizedFunc[] cmlFuncs = new EvenlyDiscretizedFunc[nQuantiles];
 				EvenlyDiscretizedFunc[] incrFuncs = new EvenlyDiscretizedFunc[nQuantiles];
 				for (int i=0; i<nQuantiles; i++) {
@@ -498,11 +506,13 @@ public class SeismicityRateFileLoader {
 					double csvMag = csv.getDouble(row, 0);
 					Preconditions.checkState((float)mag == (float)csvMag, "Expected m=%s at index %s, have %s", mag, m, csvMag);
 					double cmlObs = csv.getDouble(row, nObsCol);
+					cmlCountFunc.set(m, cmlObs);
 					if (m == 0)
 						nObs0 = cmlObs;
 					if (cmlObs > 0)
 						maxObsCmlMag = mag;
 					double incrObs = csv.getDouble(row, incrObsCol);
+					incrCountFunc.set(m, incrObs);
 					if (incrObs > 0)
 						maxObsIncrMag = mag;
 					for (int n=0; n<nQuantiles; n++) {
@@ -516,8 +526,8 @@ public class SeismicityRateFileLoader {
 				List<Direct> ret = new ArrayList<>(nQuantiles);
 				for (int n=0; n<nQuantiles; n++) {
 					boolean mean = (float)quantiles[n] == (float)MEAN_QUANT_FLAG;
-					ret.add(new Direct(M1, incrFuncs[n], cmlFuncs[n], maxObsIncrMag, maxObsCmlMag, nObs0,
-							mean ? Double.NaN : quantiles[n], mean));
+					ret.add(new Direct(M1, incrFuncs[n], cmlFuncs[n], incrCountFunc, cmlCountFunc,
+							maxObsIncrMag, maxObsCmlMag, nObs0, mean ? Double.NaN : quantiles[n], mean));
 				}
 				return ret;
 			}
