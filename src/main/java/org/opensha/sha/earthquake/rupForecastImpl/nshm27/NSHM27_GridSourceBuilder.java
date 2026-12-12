@@ -627,6 +627,18 @@ public class NSHM27_GridSourceBuilder {
 		
 		IncrementalMagFreqDist totalGR = rateBranch.build(seisRegion, TectonicRegionType.SUBDUCTION_SLAB,
 				fullBranch, refMFD, refMFD.getX(refMFD.getClosestXIndex(mMax-0.001)));
+		GriddedGeoDepthValueDataSet pdf = NSHM27_SeisPDF_Loader.load3D(
+				seisRegion, TectonicRegionType.SUBDUCTION_SLAB, decluster, smooth);
+		return buildIntraslabGridSourceList(seisRegion, totalGR, pdf, SLAB_DEPTH_REDISCRETIZATION);
+	}
+
+	/**
+	 * Builds intraslab sources from a regional MFD and a normalized 3D PDF. A null depth array keeps
+	 * the PDF's input depths. The standard rate threshold is applied after any depth rediscretization.
+	 */
+	public static GridSourceList buildIntraslabGridSourceList(NSHM27_SeismicityRegions seisRegion,
+			IncrementalMagFreqDist totalGR, GriddedGeoDepthValueDataSet pdf, double[] rediscretizedDepths)
+			throws IOException {
 		double m5Rate = totalGR.getCumRate(totalGR.getClosestXIndex(5.05));
 		
 		// this is what nshm23 did for NSHM23 Cascadia and PRVI25
@@ -635,12 +647,10 @@ public class NSHM27_GridSourceBuilder {
 		double dip = 90d;
 		double strike = Double.NaN;
 		
-		GriddedGeoDepthValueDataSet pdf = NSHM27_SeisPDF_Loader.load3D(
-				seisRegion, TectonicRegionType.SUBDUCTION_SLAB, decluster, smooth);
 		Preconditions.checkState((float)pdf.getSumValues() == 1f);
-		if (SLAB_DEPTH_REDISCRETIZATION != null) {
+		if (rediscretizedDepths != null) {
 			StringBuilder depthStr = null;
-			for (double depth : SLAB_DEPTH_REDISCRETIZATION) {
+			for (double depth : rediscretizedDepths) {
 				if (depthStr == null)
 					depthStr = new StringBuilder();
 				else
@@ -649,10 +659,12 @@ public class NSHM27_GridSourceBuilder {
 			}
 			System.out.println("rediscretizing to depths: "+depthStr);
 			int origNum = pdf.size();
-			pdf = pdf.rediscretizeDepths(SLAB_DEPTH_REDISCRETIZATION, DepthRediscretizationMethod.PRESERVE_SUM);
+			pdf = pdf.rediscretizeDepths(rediscretizedDepths, DepthRediscretizationMethod.PRESERVE_SUM);
 			System.out.println("Reduced from "+origNum+" to "+pdf.size()+" locations");
 			double rediscrSum = pdf.getSumValues();
 			Preconditions.checkState((float)rediscrSum == 1f, "Bad PDF sum=%s", rediscrSum);
+		} else if (MIN_RATE_THRESHOLD > 0d) {
+			pdf = pdf.copy();
 		}
 		if (MIN_RATE_THRESHOLD > 0) {
 			double fractFilteredOut = 0d;
