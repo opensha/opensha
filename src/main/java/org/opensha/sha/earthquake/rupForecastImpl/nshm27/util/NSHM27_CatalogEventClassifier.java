@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 
 import org.opensha.commons.data.CSVFile;
+import org.opensha.sha.earthquake.rupForecastImpl.nshm27.NSHM27_InvConfigFactory;
 import org.opensha.sha.util.FocalMech;
 
 import com.google.common.base.Strings;
@@ -171,8 +172,14 @@ public final class NSHM27_CatalogEventClassifier {
 	public static void main(String[] args) throws IOException {
 		if (args.length != 0 && args.length != 3)
 			throw new IllegalArgumentException("Usage: NSHM27_CatalogEventClassifier [izu.csv ker.csv output_dir]");
-		File izu = new File(args.length == 0 ? "/home/kevin/Downloads/izu_gamma_separated_final_v2.csv" : args[0]);
-		File ker = new File(args.length == 0 ? "/home/kevin/Downloads/ker_gamma_separated_final.csv" : args[1]);
+		File izu, ker;
+		if (args.length == 0) {
+			izu = new File(NSHM27_InvConfigFactory.locateDataDirectory(), "catalogs/gnmi_gamma.csv");
+			ker = new File(NSHM27_InvConfigFactory.locateDataDirectory(), "catalogs/amsam_gamma.csv");
+		} else {
+			izu = new File(args[0]);
+			ker = new File(args[1]);
+		}
 		Path outputDir = Path.of(args.length == 0 ? "/tmp/nshm27-catalog-event-classifier" : args[2]);
 
 		CSVFile<Object> coverage = new CSVFile<>(true);
