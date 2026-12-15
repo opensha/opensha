@@ -9,6 +9,8 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -153,6 +155,24 @@ public class CONUS_DownloaderTest {
 		prov.getAdjustableParameterList().getParameter(CONUS_SiteDataProvider.VERSION_PARAM_NAME)
 				.setValue(CONUS_Versions.NSHM18);
 		assertEquals(0, requests.get());
+	}
+
+	@Test
+	public void providerListSkipsUnavailableProvider() throws IOException {
+		serviceUp();
+		CONUS_SiteDataProvider loaded = provider();
+		loaded.getValue(LOC); // now in memory
+		serviceDown();
+		FileUtils.deleteDirectory(cachedData().toFile());
+		CONUS_SiteDataProvider failing = provider();
+
+		ArrayList<SiteData<?>> provs = new ArrayList<>(List.of(failing, loaded));
+		OrderedSiteDataProviderList list = new OrderedSiteDataProviderList(provs);
+
+		List<SiteDataValue<?>> best = list.getBestAvailableData(LOC);
+		assertEquals(1, best.size());
+		assertEquals(0.5, (Double) best.get(0).getValue(), 1e-9);
+		assertEquals(1, list.getAllAvailableData(LOC).size());
 	}
 
 	/** Mimics the GitLab archive layout: everything nested under a top-level folder. */

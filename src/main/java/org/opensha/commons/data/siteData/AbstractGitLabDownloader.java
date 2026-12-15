@@ -270,7 +270,8 @@ public abstract class AbstractGitLabDownloader {
         } catch (Exception e) {
             log.error("e: ", e);
             String errMsg = "Failed to download data for " + version.getDisplayName() + " at " + getDownloadURL() + ".\n"
-                    + "The GitLab server must be down for maintenance. Please try again later.";
+                    + "The GitLab server must be down for maintenance. Please try again later.\n"
+                    + "You can disable this site data provider and continue using the application.";
             log.error(errMsg);
             if (!GraphicsEnvironment.isHeadless()) {
                 JOptionPane.showMessageDialog(null, errMsg, "Download Failed", JOptionPane.ERROR_MESSAGE);

@@ -6,6 +6,7 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -331,7 +332,12 @@ public class OrderedSiteDataGUIBean extends JPanel implements ActionListener, Li
 		String meta = "Name: " + currentData.getName() + "\n";
 		meta += "Type: " + currentData.getDataType() + "\n";
 		meta += "Type Flag: " + currentData.getDataMeasurementType() + "\n";
-		meta += "Resolution: " + currentData.getResolution() + " degrees\n\n";
+		try {
+			meta += "Resolution: " + currentData.getResolution() + " degrees\n\n";
+		} catch (UncheckedIOException e) {
+			// e.g. CONUS data that could not be downloaded; still show the rest
+			meta += "Resolution: unknown (data unavailable)\n\n";
+		}
 		meta += currentData.getMetadata() + "\n\n";
 		meta += "Region: " + currentData.getApplicableRegion().toString();
 		metadataArea.setText(meta);
