@@ -67,6 +67,7 @@ public class CONUS_DownloaderTest {
 	@After
 	public void tearDown() throws IOException {
 		server.stop(0);
+		AbstractGitLabDownloader.clearFailedDownloads();
 		FileUtils.deleteDirectory(cacheDir.toFile());
 	}
 
@@ -81,7 +82,11 @@ public class CONUS_DownloaderTest {
 	}
 
 	private static CONUS_SiteDataProvider provider() throws IOException {
-		return new CONUS_SiteDataProvider(SiteData.TYPE_DEPTH_TO_1_0) {
+		return provider(SiteData.TYPE_DEPTH_TO_1_0);
+	}
+
+	private static CONUS_SiteDataProvider provider(String type) throws IOException {
+		return new CONUS_SiteDataProvider(type) {
 			@Override
 			protected CONUS_Downloader newDownloader(CONUS_Versions version) {
 				return new CONUS_Downloader(version, cacheDir) {
@@ -125,9 +130,36 @@ public class CONUS_DownloaderTest {
 		// OrderedSiteDataProviderList relies on this to skip a broken provider
 		assertFalse(prov.hasDataForLocation(LOC, true));
 
-		// a later use retries once the service is back
+		// a later use retries once the cooldown has passed and the service is back
+		AbstractGitLabDownloader.clearFailedDownloads();
 		serviceUp();
 		assertEquals(0.5, prov.getValue(LOC), 1e-9);
+	}
+
+	@Test
+	public void failedDownloadIsNotRetriedDuringCooldown() throws IOException {
+		serviceDown();
+		CONUS_SiteDataProvider z1 = provider(SiteData.TYPE_DEPTH_TO_1_0);
+		CONUS_SiteDataProvider z25 = provider(SiteData.TYPE_DEPTH_TO_2_5);
+
+		assertThrows(IOException.class, () -> z1.getValue(LOC));
+		assertEquals(1, requests.get());
+
+		// same provider again, and another type of the same version: no new request (and no new dialog)
+		assertThrows(IOException.class, () -> z1.getValue(LOC));
+		assertThrows(IOException.class, () -> z25.getValue(LOC));
+		assertFalse(z25.hasDataForLocation(LOC, true));
+		assertEquals("must not retry during the cooldown", 1, requests.get());
+
+		// even with the service back, the cooldown holds
+		serviceUp();
+		assertThrows(IOException.class, () -> z25.getValue(LOC));
+		assertEquals(1, requests.get());
+
+		// once the cooldown has passed, the next use downloads
+		AbstractGitLabDownloader.clearFailedDownloads();
+		assertEquals(2.0, z25.getValue(LOC), 1e-9);
+		assertEquals(2, requests.get());
 	}
 
 	@Test

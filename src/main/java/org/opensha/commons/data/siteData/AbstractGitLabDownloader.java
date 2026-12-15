@@ -19,14 +19,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Enumeration;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
  * Simply downloads site data from GitLab at a specified git repository, path, and tag.
  * This does not offer any guarantee against data corruption.
- * If a download fails, it will not be retried, but an error will be thrown and
- * if a desktop environment is available, a GUI pop-up window will attempt to be shown.
+ * If a download fails, an error is logged and, if a desktop environment is available,
+ * a GUI pop-up window is shown. The same URL is then not retried for {@link #FAILURE_COOLDOWN}.
  * <p>
  * If there is data at the specified download path, it is assumed to be up-to-date.
  * This is a reasonable assumption as a tagged version is not expected to change.
@@ -38,6 +40,16 @@ import java.util.zip.ZipFile;
 public abstract class AbstractGitLabDownloader {
     protected final Logger log = LoggerFactory.getLogger(getClass());
     private static final boolean D = false;
+
+    /** After a failed download, the same URL is not retried (and no new dialog is shown) for this long. */
+    static final Duration FAILURE_COOLDOWN = Duration.ofMinutes(5);
+    // keyed by URL so all providers of one data version (e.g. the 3 CONUS types) share one failure
+    private static final Map<String, Long> lastFailureNanos = new ConcurrentHashMap<>();
+
+    /** Forgets recent download failures, as if the cooldown had passed. */
+    static void clearFailedDownloads() {
+        lastFailureNanos.clear();
+    }
 
     protected final VersionResolver version;
     protected final Path outputDir;
@@ -229,6 +241,13 @@ public abstract class AbstractGitLabDownloader {
         if (Files.exists(target)) {
             return target;
         }
+        String key = getDownloadURL();
+        Long failedAt = lastFailureNanos.get(key);
+        if (failedAt != null && System.nanoTime() - failedAt < FAILURE_COOLDOWN.toNanos()) {
+            log.warn("Not retrying " + version.getDisplayName() + " download: it failed less than "
+                    + FAILURE_COOLDOWN.toMinutes() + " minutes ago");
+            return null;
+        }
         // Download the archive to the outputDir, then extract it and erase the archive.
         URL url;
         try {
@@ -263,10 +282,16 @@ public abstract class AbstractGitLabDownloader {
             if (code >= 200 && code < 300) {
                 Path downloadPath = response.body(); // already saved by the handler
                 if (D) System.out.println("Done downloading to " + downloadPath);
-                return extractArchive();
+                Path extracted = extractArchive();
+                if (extracted != null) {
+                    lastFailureNanos.remove(key);
+                    return extracted;
+                }
+                // extractArchive already reported the failure
+            } else {
+                Files.deleteIfExists(response.body());
+                throw new IOException("HTTP " + code);
             }
-            Files.deleteIfExists(response.body());
-            throw new IOException("HTTP " + code);
         } catch (Exception e) {
             log.error("e: ", e);
             String errMsg = "Failed to download data for " + version.getDisplayName() + " at " + getDownloadURL() + ".\n"
@@ -277,6 +302,7 @@ public abstract class AbstractGitLabDownloader {
                 JOptionPane.showMessageDialog(null, errMsg, "Download Failed", JOptionPane.ERROR_MESSAGE);
             }
         }
+        lastFailureNanos.put(key, System.nanoTime());
         return null; // Failed to download data
     }
 
