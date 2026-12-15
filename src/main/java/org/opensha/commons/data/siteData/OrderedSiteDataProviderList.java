@@ -2,6 +2,7 @@ package org.opensha.commons.data.siteData;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -139,10 +140,9 @@ public class OrderedSiteDataProviderList implements Iterable<SiteData<?>>, XMLSa
 				if (val != null) {
 					vals.add(val);
 				}
-			} catch (IOException e) {
-				throw new RuntimeException("IOException with "+provider.getShortName(), e);
-//				System.out.println("IOException...skipping provider: " + provider.getShortName());
-//				continue;
+			} catch (IOException | UncheckedIOException e) {
+				// one unavailable provider (e.g. failed download) must not hide data from the others
+				System.err.println("Skipping site data provider " + provider.getShortName() + ": " + e.getMessage());
 			}
 		}
 		
@@ -204,10 +204,9 @@ public class OrderedSiteDataProviderList implements Iterable<SiteData<?>>, XMLSa
 					vals.add(val);
 					completedTypes.add(type);
 				}
-			} catch (IOException e) {
-				throw new RuntimeException("IOException with "+provider.getShortName(), e);
-//				System.out.println("IOException...skipping provider: " + provider.getShortName());
-//				continue;
+			} catch (IOException | UncheckedIOException e) {
+				// one unavailable provider (e.g. failed download) must not hide data from the others
+				System.err.println("Skipping site data provider " + provider.getShortName() + ": " + e.getMessage());
 			}
 		}
 		
