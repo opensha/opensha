@@ -76,7 +76,7 @@ OpenSHA can be imported directly into any Gradle or Maven application as a singl
 Gradle:
 
 ```groovy
-implementation 'org.opensha:opensha:26.8.0'
+implementation 'org.opensha:opensha:26.8.1'
 ```
 
 Maven:
@@ -85,7 +85,7 @@ Maven:
 <dependency>
   <groupId>org.opensha</groupId>
   <artifactId>opensha</artifactId>
-  <version>26.8.0</version>
+  <version>26.8.1</version>
 </dependency>
 ```
 
@@ -95,8 +95,8 @@ The published jar is a "semi-fat" artifact: it bundles OpenSHA's own classes tog
 
 Releases are published through the **Publish Release to Maven Central Staging** GitHub workflow (`.github/workflows/publish-release.yml`). To publish a version:
 
-1. Tag the release and push the tag, e.g. `git tag v26.8.0 && git push origin v26.8.0`.
-2. In the **Actions** tab, run the workflow with the version tag as the input (e.g. `v26.8.0`).
+1. Tag the release and push the tag, e.g. `git tag v26.8.1 && git push origin v26.8.1`.
+2. In the **Actions** tab, run the workflow with the version tag as the input (e.g. `v26.8.1`).
 3. The workflow uploads the artifact to the Central Portal [staging area](https://central.sonatype.com/publishing/deployments), where a maintainer closes and publishes it manually.
 
 The workflow requires a `maven-central-staging` GitHub environment with the following secrets: `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `GPG_KEY_CONTENTS`, `SIGNING_KEY_ID`, `SIGNING_PASSWORD`.
