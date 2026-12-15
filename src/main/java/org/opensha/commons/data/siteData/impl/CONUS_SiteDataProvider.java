@@ -26,12 +26,20 @@ public class CONUS_SiteDataProvider extends AbstractGriddedSiteDataLoader implem
     }
 
     public CONUS_SiteDataProvider(String type, CONUS_Versions version) throws IOException {
-        super(type, new CONUS_Downloader(version), NSHM23_RegionLoader.loadFullConterminousUS());
+        super(type, null, NSHM23_RegionLoader.loadFullConterminousUS());
+        loadSiteData(newDownloader(version));
         this.versionParam = new EnumParameter<CONUS_Versions>(VERSION_PARAM_NAME,
                 EnumSet.allOf(CONUS_Versions.class), version, null);
         versionParam.addParameterChangeListener(this);
         paramList.addParameter(versionParam);
         serverParamsList.addParameter(versionParam);
+    }
+
+    /**
+     * Creates the downloader for a version. Called from the constructor, so subclass overrides must not use their own instance fields.
+     */
+    protected CONUS_Downloader newDownloader(CONUS_Versions version) {
+        return new CONUS_Downloader(version);
     }
 
     /**
@@ -74,7 +82,7 @@ public class CONUS_SiteDataProvider extends AbstractGriddedSiteDataLoader implem
     public void parameterChange(ParameterChangeEvent event) {
         if (event.getParameter() == versionParam) {
             CONUS_Versions newVersion = versionParam.getValue();
-            loadSiteData(new CONUS_Downloader(newVersion));
+            loadSiteData(newDownloader(newVersion));
         }
     }
 }

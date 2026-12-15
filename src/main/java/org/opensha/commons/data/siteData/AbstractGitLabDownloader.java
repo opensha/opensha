@@ -1,5 +1,6 @@
 package org.opensha.commons.data.siteData;
 
+import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
 
 import org.slf4j.Logger;
@@ -99,6 +100,7 @@ public abstract class AbstractGitLabDownloader {
         }
 
         // Extract the zip file
+        boolean extracted = false;
         try (ZipFile zipFile = new ZipFile(archive.toFile())) {
             Enumeration<? extends ZipEntry> entries = zipFile.entries();
 
@@ -133,6 +135,7 @@ public abstract class AbstractGitLabDownloader {
                 }
                 // Skip all other entries (like the top-level directory and anything outside site-data)
             }
+            extracted = true;
         } catch (java.util.zip.ZipException e) {
             String errMsg = "Invalid or corrupted zip file: " + archive.getFileName() + " - " + e.getMessage();
             log.error(errMsg, e);
@@ -149,6 +152,11 @@ public abstract class AbstractGitLabDownloader {
 
         // Delete the archive after extraction
         Files.delete(archive);
+        if (!extracted) {
+            // A partial target would be mistaken for cached data on the next run
+            FileUtils.deleteDirectory(target.toFile());
+            return null;
+        }
 
         return (Files.exists(target)) ? target : null;
     }
@@ -257,6 +265,8 @@ public abstract class AbstractGitLabDownloader {
                 if (D) System.out.println("Done downloading to " + downloadPath);
                 return extractArchive();
             }
+            Files.deleteIfExists(response.body());
+            throw new IOException("HTTP " + code);
         } catch (Exception e) {
             log.error("e: ", e);
             String errMsg = "Failed to download data for " + version.getDisplayName() + " at " + getDownloadURL() + ".\n"
