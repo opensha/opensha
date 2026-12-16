@@ -8,7 +8,10 @@ import java.net.URL;
 import java.net.URLConnection;
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.ListIterator;
+import java.util.Map;
+import java.util.concurrent.CancellationException;
 
 import javax.swing.JOptionPane;
 
@@ -17,6 +20,7 @@ import org.opensha.commons.data.region.SitesInGriddedRegion;
 import org.opensha.commons.data.siteData.OrderedSiteDataProviderList;
 import org.opensha.commons.data.siteData.SiteData;
 import org.opensha.commons.data.siteData.SiteDataValueList;
+import org.opensha.commons.data.siteData.gui.SiteDataFailureDialog;
 import org.opensha.commons.data.siteData.gui.beans.OrderedSiteDataGUIBean;
 import org.opensha.commons.data.siteData.impl.WillsMap2000;
 import org.opensha.commons.geo.GriddedRegion;
@@ -386,6 +390,8 @@ ParameterChangeFailListener, ParameterChangeListener, Serializable {
 		else{
 			try{
 				setSiteParamsFromCVM();
+			}catch(CancellationException e){
+				throw e;
 			}catch(Exception e){
 				throw new RuntimeException("Server is down , please try again later", e);
 			}
@@ -484,6 +490,7 @@ ParameterChangeFailListener, ParameterChangeListener, Serializable {
 
 	/**
 	 * set the Site Params from the CVM
+	 * @throws CancellationException if site data providers failed and the user cancelled
 	 */
 	private void setSiteParamsFromCVM(){
 
@@ -507,6 +514,8 @@ ParameterChangeFailListener, ParameterChangeListener, Serializable {
 			dataProviders = defaultProviderList;
 		}
 
+		// failed providers are disabled here, not in the copy made for Wills site types below
+		OrderedSiteDataProviderList userProviders = dataProviders;
 		CalcProgressBar calcProgress = new CalcProgressBar("Setting Gridded Region sites","Getting the site paramters from the CVM");
 		if(((String)siteParam.getValue()).equals(SET_SITE_USING_WILLS_SITE_TYPE)) {
 			//if we are setting each site using the Wills site type. basin depth is taken as default.
@@ -516,12 +525,13 @@ ParameterChangeFailListener, ParameterChangeListener, Serializable {
 					dataProviders.setEnabled(i, false);
 			}
 		}
-		try {
-			sites.setSiteParamsForRegion(dataProviders);
-		} catch (IOException e) {
-			throw new RuntimeException(e);
-		}
+		Map<SiteData<?>, Exception> failures = new LinkedHashMap<>();
+		ArrayList<SiteDataValueList<?>> vals = dataProviders.getAllAvailableData(
+				sites.getRegion().getNodeList(), failures);
 		calcProgress.dispose();
+		if (!SiteDataFailureDialog.confirmContinue(this, userProviders, failures, null))
+			throw new CancellationException("Site data lookup cancelled");
+		sites.setSiteDataValueLists(vals);
 	}
 
 	/**
