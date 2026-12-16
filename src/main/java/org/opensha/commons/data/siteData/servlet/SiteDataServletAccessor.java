@@ -23,6 +23,10 @@ public class SiteDataServletAccessor<Element> {
 	
 	private int maxLocsPerRequest = 100000;
 	
+	// without these, a service that accepts connections but never answers blocks the caller forever
+	static final int CONNECT_TIMEOUT_MILLIS = 30 * 1000;
+	static final int READ_TIMEOUT_MILLIS = 120 * 1000;
+	
 	public SiteDataServletAccessor(ServletEnabledSiteData<Element> data, String servletURL) {
 		this.url = servletURL;
 		this.data = data;
@@ -116,7 +120,7 @@ public class SiteDataServletAccessor<Element> {
 			
 			return result;
 		} catch (ClassNotFoundException e) {
-			throw new RuntimeException(e);
+			throw new IOException("Unexpected response from " + url, e);
 		}
 	}
 	
@@ -124,7 +128,8 @@ public class SiteDataServletAccessor<Element> {
 		if (obj instanceof Boolean) {
 			String message = (String)inputFromServlet.readObject();
 			
-			throw new RuntimeException("Status Request Failed: " + message);
+			// an IOException like other failures, so callers can treat the service as unavailable
+			throw new IOException("Status Request Failed: " + message + " (" + url + ")");
 		}
 	}
 	
@@ -132,6 +137,8 @@ public class SiteDataServletAccessor<Element> {
 		URL servlet = new URL(url);
 //		System.out.println("Connecting to: " + url + " ...");
 		URLConnection servletConnection = servlet.openConnection();
+		servletConnection.setConnectTimeout(CONNECT_TIMEOUT_MILLIS);
+		servletConnection.setReadTimeout(READ_TIMEOUT_MILLIS);
 		
 		// inform the connection that we will send output and accept input
 		servletConnection.setDoInput(true);

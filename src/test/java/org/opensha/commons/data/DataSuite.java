@@ -2,8 +2,11 @@ package org.opensha.commons.data;
 
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
+import org.opensha.commons.data.siteData.CONUS_DownloaderTest;
 import org.opensha.commons.data.siteData.SiteDataProvidersTest;
 import org.opensha.commons.data.siteData.TestSiteDataProviders_Operational;
+import org.opensha.commons.data.siteData.gui.SiteDataFailureDialogTest;
+import org.opensha.commons.data.siteData.servlet.SiteDataServletAccessorTest;
 import org.opensha.commons.geo.GriddedRegionTest;
 import org.opensha.commons.geo.RegionTest;
 
@@ -21,7 +24,10 @@ import org.opensha.commons.geo.RegionTest;
 	
 	// siteData
 	SiteDataProvidersTest.class,
-	TestSiteDataProviders_Operational.class
+	TestSiteDataProviders_Operational.class,
+	CONUS_DownloaderTest.class,
+	SiteDataServletAccessorTest.class,
+	SiteDataFailureDialogTest.class
 })
 
 public class DataSuite

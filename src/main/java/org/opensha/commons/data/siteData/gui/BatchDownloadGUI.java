@@ -10,7 +10,9 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.StringTokenizer;
 
 import javax.swing.BoxLayout;
@@ -399,8 +401,14 @@ ChangeListener {
 	}
 
 	private void fetch(boolean preferred) throws IOException {
-		if (valLists == null)
-			valLists = list.getAllAvailableData(locations);
+		if (valLists == null) {
+			Map<SiteData<?>, Exception> failures = new LinkedHashMap<>();
+			ArrayList<SiteDataValueList<?>> vals = list.getAllAvailableData(locations, failures);
+			if (!SiteDataFailureDialog.confirmContinue(this, list, failures, null))
+				return;
+			// set after the dialog: disabling the failed providers clears valLists (see stateChanged)
+			valLists = vals;
+		}
 		CSVFile<String> csv;
 		if (preferred)
 			csv = fetchPreferred();

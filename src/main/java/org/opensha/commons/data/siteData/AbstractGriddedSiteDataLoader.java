@@ -37,10 +37,11 @@ public abstract class AbstractGriddedSiteDataLoader extends AbstractSiteData<Dou
 	private Map<Location, Double> siteData;
 	private double resolution; // smallest spacing encountered
 	private final Region applicableRegion;
+	private AbstractGitLabDownloader downloader; // non-null until site data is loaded
 
 	/**
 	 * Constructor for the AbstractGriddedSiteDataLoader.
-	 * Invokes the downloader to retrieve site data if not already downloaded.
+	 * Site data is downloaded (if not already cached) and loaded on first use, not here.
 	 * Defines the region where this site data is applicable.
 	 * Loads site data into memory.
 	 * @param type See `org.opensha.commons.data.siteData` for list of types
@@ -66,22 +67,35 @@ public abstract class AbstractGriddedSiteDataLoader extends AbstractSiteData<Dou
 				SiteData.TYPE_SEDIMENT_THICKNESS, "zsed"
 				);
 
-		loadSiteData(downloader);
+		this.downloader = downloader;
 	}
 
 	/**
-	 * Downloads and loads site data.
-	 * Concrete classes may call this method to change which site data should be loaded.
-	 * This is called with a default downloader at construction.
+	 * Changes which site data should be loaded. The data is downloaded and loaded on next use.
 	 * @param downloader
 	 */
-	protected void loadSiteData(AbstractGitLabDownloader downloader) {
+	protected synchronized void loadSiteData(AbstractGitLabDownloader downloader) {
+		this.downloader = downloader;
+	}
+
+	/**
+	 * Downloads (if needed) and loads site data into memory on first use.
+	 * A failed download is not cached, so the next use retries it.
+	 * @throws IOException if the site data could not be downloaded or read
+	 */
+	private synchronized void ensureLoaded() throws IOException {
+		if (downloader == null)
+			return;
+		// Download the site data if it hasn't been downloaded already
+		Path siteDataPath;
+		try {
+			siteDataPath = downloader.downloadSiteDataOrThrow();
+		} catch (IOException e) {
+			throw new IOException(getName() + " data is unavailable. " + e.getMessage(), e);
+		}
 		this.resolution = Double.MAX_VALUE;
 		this.regions = new ArrayList<>();
 		this.siteData = new HashMap<>();
-
-		// Download the site data if it hasn't been downloaded already
-		Path siteDataPath = downloader.downloadSiteData();
 		// Load data into memory
 		try (Stream<Path> csvStream = Files.walk(siteDataPath)) {
 			csvStream.filter(Files::isRegularFile)
@@ -98,8 +112,16 @@ public abstract class AbstractGriddedSiteDataLoader extends AbstractSiteData<Dou
 							": " + e.getMessage());
 				}
 			});
+		}
+		downloader = null;
+	}
+
+	/** For methods that can't throw IOException. */
+	private void ensureLoadedUnchecked() {
+		try {
+			ensureLoaded();
 		} catch (IOException e) {
-			throw new RuntimeException(e);
+			throw new UncheckedIOException(e);
 		}
 	}
 	
@@ -107,6 +129,7 @@ public abstract class AbstractGriddedSiteDataLoader extends AbstractSiteData<Dou
 	 * @return unmodifiable view of the gridded regions
 	 */
 	public List<GriddedRegion> getRegions() {
+		ensureLoadedUnchecked();
 		return Collections.unmodifiableList(regions);
 	}
 
@@ -264,6 +287,7 @@ public abstract class AbstractGriddedSiteDataLoader extends AbstractSiteData<Dou
 	 */
 	@Override
 	public double getResolution() {
+		ensureLoadedUnchecked();
 		return resolution;
 	}
 
@@ -295,6 +319,7 @@ public abstract class AbstractGriddedSiteDataLoader extends AbstractSiteData<Dou
 	 */
 	@Override
 	public Location getClosestDataLocation(Location loc) {
+		ensureLoadedUnchecked();
 		for (GriddedRegion region : regions) {
 			Location closestLoc = GriddedSiteDataUtil.snapToGrid(loc, region.getSpacing());
 			if (region.contains(loc))
@@ -311,6 +336,7 @@ public abstract class AbstractGriddedSiteDataLoader extends AbstractSiteData<Dou
 	 */
 	@Override
 	public Double getValue(Location loc) throws IOException {
+		ensureLoaded();
 		return siteData.getOrDefault(getClosestDataLocation(loc), Double.NaN);
 	}
 

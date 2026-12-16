@@ -10,6 +10,8 @@ import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
@@ -26,6 +28,7 @@ import javax.swing.event.ListSelectionListener;
 import org.opensha.commons.data.siteData.OrderedSiteDataProviderList;
 import org.opensha.commons.data.siteData.SiteData;
 import org.opensha.commons.data.siteData.SiteDataValue;
+import org.opensha.commons.data.siteData.gui.SiteDataFailureDialog;
 import org.opensha.commons.data.siteData.gui.beans.OrderedSiteDataGUIBean;
 import org.opensha.commons.data.siteData.impl.WillsMap2000;
 import org.opensha.commons.exceptions.InvalidRangeException;
@@ -298,6 +301,8 @@ public class SitesPanel extends JPanel implements ListSelectionListener, ActionL
                     imp.importFile(file);
                     ArrayList<Location> importedLocs = imp.getLocs();
                     ArrayList<ParameterList> importedVals = imp.getSiteData();
+                    if (importedVals == null)
+                        return; // site data providers failed and the user cancelled
                     for (int i = 0; i < importedLocs.size(); i++) {
                        Location impLoc = importedLocs.get(i);
                        ParameterList impVals = importedVals.get(i);
@@ -409,15 +414,23 @@ public class SitesPanel extends JPanel implements ListSelectionListener, ActionL
         } else if (e.getSource().equals(exportSitesButton)) {
             exportSites();
         } else if (e.getSource().equals(setFromWebButton)) {
+            // Fetch for all sites first, so failures are shown once and Cancel changes nothing
+            Map<SiteData<?>, Exception> failures = new LinkedHashMap<>();
+            List<ArrayList<SiteDataValue<?>>> fetched = new ArrayList<>();
+            List<SiteDataValue<?>> allFetched = new ArrayList<>();
+            for (Location loc : locs) {
+                // Fetch all data values from providers that provide at least one new data type
+                ArrayList<SiteDataValue<?>> provData = providers.getBestAvailableData(loc, failures);
+                fetched.add(provData);
+                allFetched.addAll(provData);
+            }
+            if (!SiteDataFailureDialog.confirmContinue(this, providers, failures, allFetched))
+                return;
             // Set parameters for all sites
             for (int i = 0; i < locs.size(); i++) {
-                Location loc = locs.get(i);
-                ParameterList params = siteDataParams.get(i);
                 SiteTranslator siteTrans = new SiteTranslator();
-                // Fetch all data values from providers that provide at least one new data type
-                ArrayList<SiteDataValue<?>> provData = providers.getBestAvailableData(loc);
-                for (Parameter<?> param : params) {
-                    siteTrans.setParameterValue(param, provData);
+                for (Parameter<?> param : siteDataParams.get(i)) {
+                    siteTrans.setParameterValue(param, fetched.get(i));
                 }
             }
             rebuildSiteDataList();

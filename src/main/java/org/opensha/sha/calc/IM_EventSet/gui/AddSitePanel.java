@@ -5,11 +5,15 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import javax.swing.*;
 
 import org.opensha.commons.data.siteData.OrderedSiteDataProviderList;
+import org.opensha.commons.data.siteData.SiteData;
 import org.opensha.commons.data.siteData.SiteDataValue;
+import org.opensha.commons.data.siteData.gui.SiteDataFailureDialog;
 import org.opensha.commons.geo.Location;
 import org.opensha.commons.param.Parameter;
 import org.opensha.commons.param.ParameterList;
@@ -103,7 +107,10 @@ public class AddSitePanel extends JPanel implements ActionListener {
     public void actionPerformed(ActionEvent e) {
         if (e.getSource().equals(setFromWebButton)) {
             // Fetch all data values from providers that provide at least one new data type
-            ArrayList<SiteDataValue<?>> provData = providers.getBestAvailableData(getSiteLocation());
+            Map<SiteData<?>, Exception> failures = new LinkedHashMap<>();
+            ArrayList<SiteDataValue<?>> provData = providers.getBestAvailableData(getSiteLocation(), failures);
+            if (!SiteDataFailureDialog.confirmContinue(this, providers, failures, provData))
+                return;
             ParameterList siteDataParams = siteDataParamEditor.getParameterList();
             SiteTranslator siteTrans = new SiteTranslator();
             for (Parameter<?> param : siteDataParams) {

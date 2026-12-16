@@ -6,6 +6,7 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -20,6 +21,9 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSeparator;
 import javax.swing.JTextArea;
+import javax.swing.SwingUtilities;
+import javax.swing.event.ChangeEvent;
+import javax.swing.event.ChangeListener;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 
@@ -32,7 +36,7 @@ import org.opensha.sha.imr.ScalarIMR;
 import org.opensha.sha.util.SiteDataTypeParameterNameMap;
 import org.opensha.sha.util.SiteTranslator;
 
-public class OrderedSiteDataGUIBean extends JPanel implements ActionListener, ListSelectionListener {
+public class OrderedSiteDataGUIBean extends JPanel implements ActionListener, ListSelectionListener, ChangeListener {
 	
 	/**
 	 * 
@@ -54,6 +58,10 @@ public class OrderedSiteDataGUIBean extends JPanel implements ActionListener, Li
 	private JButton helpButton = new JButton("Help");
 	
 	private SiteData<?> currentData;
+	
+	// set while updateList() itself changes the list, so its change events don't trigger another update
+	private boolean updatingList = false;
+	private boolean refreshQueued = false;
 	
 	private JTextArea metadataArea = new JTextArea(8, 50);
 	
@@ -147,6 +155,8 @@ public class OrderedSiteDataGUIBean extends JPanel implements ActionListener, Li
 	
 	public void setProviderList(OrderedSiteDataProviderList list) {
 		this.list = list;
+		// e.g. providers disabled by SiteDataFailureDialog must show as disabled here
+		list.addChangeListener(this);
 		
 		currentData = list.getProvider(0);
 		
@@ -164,6 +174,15 @@ public class OrderedSiteDataGUIBean extends JPanel implements ActionListener, Li
 	}
 	
 	private void updateList() {
+		updatingList = true;
+		try {
+			doUpdateList();
+		} finally {
+			updatingList = false;
+		}
+	}
+	
+	private void doUpdateList() {
 		ArrayList<String> names = new ArrayList<String>();
 		
 		int num = 1;
@@ -296,6 +315,18 @@ public class OrderedSiteDataGUIBean extends JPanel implements ActionListener, Li
 		}
 	}
 	
+	@Override
+	public void stateChanged(ChangeEvent e) {
+		if (updatingList || refreshQueued)
+			return;
+		// after the change that fired this is done, e.g. a whole Up/Down move
+		refreshQueued = true;
+		SwingUtilities.invokeLater(() -> {
+			refreshQueued = false;
+			refreshAll();
+		});
+	}
+	
 	private void showHelp() {
 		String help = "This is used to set site type information for a site or gridded region." +
 				"The list shows all of the available sources of site data, " +
@@ -331,7 +362,12 @@ public class OrderedSiteDataGUIBean extends JPanel implements ActionListener, Li
 		String meta = "Name: " + currentData.getName() + "\n";
 		meta += "Type: " + currentData.getDataType() + "\n";
 		meta += "Type Flag: " + currentData.getDataMeasurementType() + "\n";
-		meta += "Resolution: " + currentData.getResolution() + " degrees\n\n";
+		try {
+			meta += "Resolution: " + currentData.getResolution() + " degrees\n\n";
+		} catch (UncheckedIOException e) {
+			// e.g. CONUS data that could not be downloaded; still show the rest
+			meta += "Resolution: unknown (data unavailable)\n\n";
+		}
 		meta += currentData.getMetadata() + "\n\n";
 		meta += "Region: " + currentData.getApplicableRegion().toString();
 		metadataArea.setText(meta);

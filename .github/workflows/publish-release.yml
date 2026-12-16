@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version tag to publish (e.g. v26.8.0)'
+        description: 'Version tag to publish (e.g. v26.8.1)'
         required: true
         type: string
 
