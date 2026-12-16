@@ -8,12 +8,15 @@ import java.io.IOException;
 import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import javax.swing.*;
 
 import org.opensha.commons.data.siteData.OrderedSiteDataProviderList;
 import org.opensha.commons.data.siteData.SiteData;
 import org.opensha.commons.data.siteData.SiteDataValue;
+import org.opensha.commons.data.siteData.gui.SiteDataFailureDialog;
 import org.opensha.commons.geo.Location;
 import org.opensha.commons.param.Parameter;
 import org.opensha.commons.param.ParameterList;
@@ -234,6 +237,21 @@ public class SiteImporterPanel extends JPanel implements ActionListener {
 
         ArrayList<ParameterList> siteData = new ArrayList<>();
 
+        // Fetch for all sites first, so failures are shown once and Cancel imports nothing
+        Map<SiteData<?>, Exception> failures = new LinkedHashMap<>();
+        List<ArrayList<SiteDataValue<?>>> fetched = new ArrayList<>();
+        List<SiteDataValue<?>> allFetched = new ArrayList<>();
+        for (int i = 0; i < userParams.size(); i++) {
+            Location loc = getLocs().get(i);
+            ArrayList<SiteDataValue<?>> provData = userParams.get(i) == null || loc == null ? null
+                    : providers.getBestAvailableData(loc, failures);
+            fetched.add(provData);
+            if (provData != null)
+                allFetched.addAll(provData);
+        }
+        if (!SiteDataFailureDialog.confirmContinue(this, providers, failures, allFetched))
+            return null;
+
         // Merge user and provider data, while preserving selected Vs30, Z1.0, and Z2.5 data from sites file
         for (int i = 0; i < userParams.size(); i++) {
             if (userParams.get(i) == null) continue;
@@ -241,7 +259,7 @@ public class SiteImporterPanel extends JPanel implements ActionListener {
             Location loc = getLocs().get(i);
             if (loc == null) continue;
 
-            ArrayList<SiteDataValue<?>> provData = providers.getBestAvailableData(loc);
+            ArrayList<SiteDataValue<?>> provData = fetched.get(i);
             for (Parameter<?> param : mergedData) {
                 if (param.getName().equals(Vs30_TypeParam.NAME)) continue; // Always explicitly set by user
                 if (siteDataTypes.contains(SiteData.TYPE_VS30) && param.getName().equals(Vs30_Param.NAME)) continue;

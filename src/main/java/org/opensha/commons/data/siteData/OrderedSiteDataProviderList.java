@@ -6,6 +6,7 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 
 import javax.swing.event.ChangeEvent;
 import javax.swing.event.ChangeListener;
@@ -113,40 +114,99 @@ public class OrderedSiteDataProviderList implements Iterable<SiteData<?>>, XMLSa
 	
 	public ArrayList<SiteDataValueList<?>> getAllAvailableData(LocationList locs) throws IOException {
 		ArrayList<SiteDataValueList<?>> datas = new ArrayList<SiteDataValueList<?>>();
-		
+
 		for (SiteData<?> prov : getEnabledProviders()) {
-			
+
 			datas.add(prov.getAnnotatedValues(locs));
 		}
-		
+
 		return datas;
 	}
-	
+
+	/**
+	 * Like {@link #getAllAvailableData(LocationList)}, but a provider that fails is skipped instead
+	 * of failing the whole lookup. Each skipped provider is added to <code>failures</code> with its
+	 * cause, and providers already in <code>failures</code> are not tried again, so one map can be
+	 * reused across the lookups of one operation. Meant for interactive use, where the caller shows
+	 * the failures to the user (see <code>SiteDataFailureDialog</code>): calculations should use
+	 * the method without <code>failures</code>, which fails if any provider is unavailable.
+	 *
+	 * @param locs
+	 * @param failures receives each provider that failed, with its cause
+	 * @return the values from each provider that didn't fail, in provider order
+	 */
+	public ArrayList<SiteDataValueList<?>> getAllAvailableData(LocationList locs,
+			Map<SiteData<?>, Exception> failures) {
+		Preconditions.checkNotNull(failures, "failures map is required");
+		ArrayList<SiteDataValueList<?>> datas = new ArrayList<SiteDataValueList<?>>();
+
+		for (SiteData<?> prov : getEnabledProviders()) {
+			if (failures.containsKey(prov))
+				continue;
+			try {
+				datas.add(prov.getAnnotatedValues(locs));
+			} catch (IOException | UncheckedIOException e) {
+				failures.put(prov, e);
+			}
+		}
+
+		return datas;
+	}
+
 	/**
 	 * This method returns a list of the data from every enabled provider
-	 * 
+	 *
 	 * @param loc
 	 * @return
 	 */
 	public ArrayList<SiteDataValue<?>> getAllAvailableData(Location loc) {
+		return doGetAllAvailableData(loc, null);
+	}
+
+	/**
+	 * Like {@link #getAllAvailableData(Location)}, but a provider that fails is skipped instead
+	 * of failing the whole lookup. See {@link #getAllAvailableData(LocationList, Map)} for how
+	 * <code>failures</code> is used.
+	 *
+	 * @param loc
+	 * @param failures receives each provider that failed, with its cause
+	 * @return
+	 */
+	public ArrayList<SiteDataValue<?>> getAllAvailableData(Location loc, Map<SiteData<?>, Exception> failures) {
+		Preconditions.checkNotNull(failures, "failures map is required");
+		return doGetAllAvailableData(loc, failures);
+	}
+
+	private ArrayList<SiteDataValue<?>> doGetAllAvailableData(Location loc, Map<SiteData<?>, Exception> failures) {
 		ArrayList<SiteDataValue<?>> vals = new ArrayList<SiteDataValue<?>>();
-		
+
 		for (int i=0; i<providers.size(); i++) {
 			if (!this.isEnabled(i))
 				continue;
 			SiteData<?> provider = providers.get(i);
+			if (failures != null && failures.containsKey(provider))
+				continue;
 			try {
 				SiteDataValue<?> val = provider.getAnnotatedValue(loc);
 				if (val != null) {
 					vals.add(val);
 				}
 			} catch (IOException | UncheckedIOException e) {
-				// one unavailable provider (e.g. failed download) must not hide data from the others
-				System.err.println("Skipping site data provider " + provider.getShortName() + ": " + e.getMessage());
+				handleFailure(provider, e, failures);
 			}
 		}
-		
+
 		return vals;
+	}
+
+	/**
+	 * Records the failure if the caller asked to continue past failures, otherwise fails the lookup
+	 * the way it did before failures could be skipped.
+	 */
+	private static void handleFailure(SiteData<?> provider, Exception e, Map<SiteData<?>, Exception> failures) {
+		if (failures == null)
+			throw new RuntimeException("IOException with "+provider.getShortName(), e);
+		failures.put(provider, e);
 	}
 	
 	/**
@@ -160,7 +220,21 @@ public class OrderedSiteDataProviderList implements Iterable<SiteData<?>>, XMLSa
 	 * @return
 	 */
 	public ArrayList<SiteDataValue<?>> getBestAvailableData(Location loc) {
-		return doGetBestAvailableData(loc, null);
+		return doGetBestAvailableData(loc, null, null);
+	}
+
+	/**
+	 * Like {@link #getBestAvailableData(Location)}, but a provider that fails is skipped instead
+	 * of failing the whole lookup, and the next enabled provider of the same type is used. See
+	 * {@link #getAllAvailableData(LocationList, Map)} for how <code>failures</code> is used.
+	 *
+	 * @param loc
+	 * @param failures receives each provider that failed, with its cause
+	 * @return
+	 */
+	public ArrayList<SiteDataValue<?>> getBestAvailableData(Location loc, Map<SiteData<?>, Exception> failures) {
+		Preconditions.checkNotNull(failures, "failures map is required");
+		return doGetBestAvailableData(loc, null, failures);
 	}
 	
 	/**
@@ -176,14 +250,15 @@ public class OrderedSiteDataProviderList implements Iterable<SiteData<?>>, XMLSa
 	 */
 	public SiteDataValue<?> getBestAvailableData(Location loc, String dataType) {
 		Preconditions.checkNotNull(dataType, "Must specify data type");
-		List<SiteDataValue<?>> vals = doGetBestAvailableData(loc, dataType);
+		List<SiteDataValue<?>> vals = doGetBestAvailableData(loc, dataType, null);
 		if (vals.isEmpty())
 			return null;
 		Preconditions.checkState(vals.size() == 1);
 		return vals.get(0);
 	}
-	
-	private ArrayList<SiteDataValue<?>> doGetBestAvailableData(Location loc, String dataType) {
+
+	private ArrayList<SiteDataValue<?>> doGetBestAvailableData(Location loc, String dataType,
+			Map<SiteData<?>, Exception> failures) {
 		ArrayList<SiteDataValue<?>> vals = new ArrayList<SiteDataValue<?>>();
 		ArrayList<String> completedTypes = new ArrayList<String>();
 		
@@ -197,7 +272,9 @@ public class OrderedSiteDataProviderList implements Iterable<SiteData<?>>, XMLSa
 			// if we already have this data type, then skip it
 			if (completedTypes.contains(type))
 				continue;
-			
+			if (failures != null && failures.containsKey(provider))
+				continue;
+
 			try {
 				SiteDataValue<?> val = this.getCheckedDataFromProvider(provider, loc);
 				if (val != null) {
@@ -205,8 +282,7 @@ public class OrderedSiteDataProviderList implements Iterable<SiteData<?>>, XMLSa
 					completedTypes.add(type);
 				}
 			} catch (IOException | UncheckedIOException e) {
-				// one unavailable provider (e.g. failed download) must not hide data from the others
-				System.err.println("Skipping site data provider " + provider.getShortName() + ": " + e.getMessage());
+				handleFailure(provider, e, failures);
 			}
 		}
 		

@@ -6,6 +6,7 @@ import java.awt.event.ActionListener;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
+import java.util.concurrent.CancellationException;
 
 import javax.swing.*;
 import javax.swing.border.Border;
@@ -749,6 +750,12 @@ AttenuationRelationshipSiteParamsRegionAPI,CalculationSettingsControlPanelAPI,Ru
 //			addButton.setEnabled(true);
 //			return;
 //		}
+		catch (CancellationException ee) {
+			// the user cancelled after site data providers failed: they already saw why
+			calcProgress.dispose();
+			addButton.setEnabled(true);
+			return;
+		}
 		catch (RuntimeException ee) {
 			JOptionPane.showMessageDialog(this, ee.getMessage(), "Input or Server Problem",
 					JOptionPane.INFORMATION_MESSAGE);

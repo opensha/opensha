@@ -10,7 +10,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -18,10 +21,10 @@ import java.util.zip.ZipOutputStream;
 import org.apache.commons.io.FileUtils;
 import org.junit.After;
 import org.junit.Before;
-import org.junit.BeforeClass;
 import org.junit.Test;
 import org.opensha.commons.data.siteData.impl.CONUS_SiteDataProvider;
 import org.opensha.commons.geo.Location;
+import org.opensha.commons.geo.LocationList;
 
 import com.sun.net.httpserver.HttpServer;
 
@@ -42,12 +45,6 @@ public class CONUS_DownloaderTest {
 	private volatile int status;
 	private volatile byte[] body;
 
-	@BeforeClass
-	public static void headless() {
-		// the downloader shows a blocking error dialog when a display is available
-		System.setProperty("java.awt.headless", "true");
-	}
-
 	@Before
 	public void setUp() throws IOException {
 		cacheDir = Files.createTempDirectory("conus-test");
@@ -67,7 +64,6 @@ public class CONUS_DownloaderTest {
 	@After
 	public void tearDown() throws IOException {
 		server.stop(0);
-		AbstractGitLabDownloader.clearFailedDownloads();
 		FileUtils.deleteDirectory(cacheDir.toFile());
 	}
 
@@ -119,6 +115,27 @@ public class CONUS_DownloaderTest {
 	}
 
 	@Test
+	public void cachedDataWorksWhileServiceDown() throws IOException {
+		serviceUp();
+		assertEquals(0.5, provider().getValue(LOC), 1e-9);
+		assertEquals(1, requests.get());
+
+		// a new session (new provider) during an outage loads from the cache without contacting GitLab
+		serviceDown();
+		CONUS_SiteDataProvider prov = provider();
+		assertEquals(0.5, prov.getValue(LOC), 1e-9);
+		assertTrue(prov.hasDataForLocation(LOC, true));
+
+		// the strict list lookup works, and the lenient one reports no failure
+		OrderedSiteDataProviderList list = new OrderedSiteDataProviderList(new ArrayList<>(List.of(prov)));
+		assertEquals(0.5, (Double) list.getBestAvailableData(LOC, SiteData.TYPE_DEPTH_TO_1_0).getValue(), 1e-9);
+		Map<SiteData<?>, Exception> failures = new LinkedHashMap<>();
+		assertEquals(1, list.getBestAvailableData(LOC, failures).size());
+		assertTrue(failures.isEmpty());
+		assertEquals("cached data must not contact the service", 1, requests.get());
+	}
+
+	@Test
 	public void serviceDownFailsOnUseNotConstruction() throws IOException {
 		serviceDown();
 		CONUS_SiteDataProvider prov = provider();
@@ -127,39 +144,22 @@ public class CONUS_DownloaderTest {
 		assertThrows(IOException.class, () -> prov.getValue(LOC));
 		assertEquals(1, requests.get());
 		assertFalse("failed download must not be cached", Files.exists(cachedData()));
-		// OrderedSiteDataProviderList relies on this to skip a broken provider
+		// OrderedSiteDataProviderList relies on this to skip a broken provider; it's a use, so it retries
 		assertFalse(prov.hasDataForLocation(LOC, true));
+		assertEquals(2, requests.get());
 
-		// a later use retries once the cooldown has passed and the service is back
-		AbstractGitLabDownloader.clearFailedDownloads();
+		// nothing about the failure is remembered: the next use retries, and succeeds once the service is back
 		serviceUp();
 		assertEquals(0.5, prov.getValue(LOC), 1e-9);
+		assertEquals(3, requests.get());
 	}
 
 	@Test
-	public void failedDownloadIsNotRetriedDuringCooldown() throws IOException {
+	public void failureNamesProviderAndCause() throws IOException {
 		serviceDown();
-		CONUS_SiteDataProvider z1 = provider(SiteData.TYPE_DEPTH_TO_1_0);
-		CONUS_SiteDataProvider z25 = provider(SiteData.TYPE_DEPTH_TO_2_5);
-
-		assertThrows(IOException.class, () -> z1.getValue(LOC));
-		assertEquals(1, requests.get());
-
-		// same provider again, and another type of the same version: no new request (and no new dialog)
-		assertThrows(IOException.class, () -> z1.getValue(LOC));
-		assertThrows(IOException.class, () -> z25.getValue(LOC));
-		assertFalse(z25.hasDataForLocation(LOC, true));
-		assertEquals("must not retry during the cooldown", 1, requests.get());
-
-		// even with the service back, the cooldown holds
-		serviceUp();
-		assertThrows(IOException.class, () -> z25.getValue(LOC));
-		assertEquals(1, requests.get());
-
-		// once the cooldown has passed, the next use downloads
-		AbstractGitLabDownloader.clearFailedDownloads();
-		assertEquals(2.0, z25.getValue(LOC), 1e-9);
-		assertEquals(2, requests.get());
+		IOException e = assertThrows(IOException.class, () -> provider().getValue(LOC));
+		assertTrue(e.getMessage(), e.getMessage().contains("NSHM-CONUS"));
+		assertTrue(e.getMessage(), e.getMessage().contains("HTTP 503"));
 	}
 
 	@Test
@@ -189,22 +189,57 @@ public class CONUS_DownloaderTest {
 		assertEquals(0, requests.get());
 	}
 
-	@Test
-	public void providerListSkipsUnavailableProvider() throws IOException {
+	/** A list of a provider whose download fails, then one that has its data in memory. */
+	private OrderedSiteDataProviderList failingThenLoaded() throws IOException {
 		serviceUp();
 		CONUS_SiteDataProvider loaded = provider();
 		loaded.getValue(LOC); // now in memory
 		serviceDown();
 		FileUtils.deleteDirectory(cachedData().toFile());
 		CONUS_SiteDataProvider failing = provider();
+		requests.set(0);
+		return new OrderedSiteDataProviderList(new ArrayList<>(List.of(failing, loaded)));
+	}
 
-		ArrayList<SiteData<?>> provs = new ArrayList<>(List.of(failing, loaded));
-		OrderedSiteDataProviderList list = new OrderedSiteDataProviderList(provs);
+	@Test
+	public void providerListFailsByDefaultEvenWithFallback() throws IOException {
+		// calculations must not silently run with data from a lower priority provider
+		OrderedSiteDataProviderList list = failingThenLoaded();
+		RuntimeException e = assertThrows(RuntimeException.class, () -> list.getBestAvailableData(LOC));
+		assertTrue(e.getCause() instanceof IOException);
+		assertThrows(RuntimeException.class, () -> list.getBestAvailableData(LOC, SiteData.TYPE_DEPTH_TO_1_0));
+		assertThrows(RuntimeException.class, () -> list.getAllAvailableData(LOC));
+		LocationList locs = new LocationList();
+		locs.add(LOC);
+		assertThrows(IOException.class, () -> list.getAllAvailableData(locs));
+	}
 
-		List<SiteDataValue<?>> best = list.getBestAvailableData(LOC);
+	@Test
+	public void providerListSkipsAndReportsFailuresWhenAsked() throws IOException {
+		OrderedSiteDataProviderList list = failingThenLoaded();
+		SiteData<?> failing = list.getProvider(0);
+
+		Map<SiteData<?>, Exception> failures = new LinkedHashMap<>();
+		List<SiteDataValue<?>> best = list.getBestAvailableData(LOC, failures);
 		assertEquals(1, best.size());
-		assertEquals(0.5, (Double) best.get(0).getValue(), 1e-9);
-		assertEquals(1, list.getAllAvailableData(LOC).size());
+		assertEquals("falls back to the next provider of the type", 0.5, (Double) best.get(0).getValue(), 1e-9);
+		assertEquals(Set.of(failing), failures.keySet());
+		assertEquals(1, requests.get());
+
+		// a provider already in the map is not tried again within the same operation
+		assertEquals(1, list.getAllAvailableData(LOC, failures).size());
+		LocationList locs = new LocationList();
+		locs.add(LOC);
+		assertEquals(1, list.getAllAvailableData(locs, failures).size());
+		assertEquals(1, requests.get());
+
+		// a new operation (new map) tries it again
+		Map<SiteData<?>, Exception> next = new LinkedHashMap<>();
+		list.getAllAvailableData(LOC, next);
+		assertEquals(Set.of(failing), next.keySet());
+		assertEquals(2, requests.get());
+		// skipping never disables anything by itself: that is the user's choice
+		assertTrue(list.isEnabled(0));
 	}
 
 	/** Mimics the GitLab archive layout: everything nested under a top-level folder. */

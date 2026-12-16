@@ -87,10 +87,12 @@ public abstract class AbstractGriddedSiteDataLoader extends AbstractSiteData<Dou
 		if (downloader == null)
 			return;
 		// Download the site data if it hasn't been downloaded already
-		Path siteDataPath = downloader.downloadSiteData();
-		if (siteDataPath == null)
-			throw new IOException("Failed to download " + getName() + " data for "
-					+ downloader.version.getDisplayName() + ". Disable this provider or try again later.");
+		Path siteDataPath;
+		try {
+			siteDataPath = downloader.downloadSiteDataOrThrow();
+		} catch (IOException e) {
+			throw new IOException(getName() + " data is unavailable. " + e.getMessage(), e);
+		}
 		this.resolution = Double.MAX_VALUE;
 		this.regions = new ArrayList<>();
 		this.siteData = new HashMap<>();
