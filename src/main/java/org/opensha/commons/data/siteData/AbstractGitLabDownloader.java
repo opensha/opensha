@@ -6,9 +6,6 @@ import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.swing.*;
-
-import java.awt.GraphicsEnvironment;
 import java.io.*;
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -19,16 +16,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Enumeration;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
  * Simply downloads site data from GitLab at a specified git repository, path, and tag.
  * This does not offer any guarantee against data corruption.
- * If a download fails, an error is logged and, if a desktop environment is available,
- * a GUI pop-up window is shown. The same URL is then not retried for {@link #FAILURE_COOLDOWN}.
+ * If a download fails, {@link #downloadSiteDataOrThrow()} throws an IOException with the cause.
+ * Nothing about the failure is remembered: the next call tries again. Showing the failure to
+ * the user is left to the GUI (see <code>SiteDataFailureDialog</code>).
  * <p>
  * If there is data at the specified download path, it is assumed to be up-to-date.
  * This is a reasonable assumption as a tagged version is not expected to change.
@@ -40,16 +36,6 @@ import java.util.zip.ZipFile;
 public abstract class AbstractGitLabDownloader {
     protected final Logger log = LoggerFactory.getLogger(getClass());
     private static final boolean D = false;
-
-    /** After a failed download, the same URL is not retried (and no new dialog is shown) for this long. */
-    static final Duration FAILURE_COOLDOWN = Duration.ofMinutes(5);
-    // keyed by URL so all providers of one data version (e.g. the 3 CONUS types) share one failure
-    private static final Map<String, Long> lastFailureNanos = new ConcurrentHashMap<>();
-
-    /** Forgets recent download failures, as if the cooldown had passed. */
-    static void clearFailedDownloads() {
-        lastFailureNanos.clear();
-    }
 
     protected final VersionResolver version;
     protected final Path outputDir;
@@ -91,19 +77,13 @@ public abstract class AbstractGitLabDownloader {
      * Extracts the downloaded zip archive
      * Extracted archive name is same as `getSiteDataEntry`
      * @return path to extracted archive
+     * @throws IOException if the archive is missing or isn't a readable zip; nothing is left behind
      */
     private Path extractArchive() throws IOException {
         // Check if file exists or throw error
         Path archive = outputDir.resolve(getArchiveName());
-        String errTitle = "Extraction Failed";
-        if (!Files.exists(archive)) {
-            String errMsg = "Failed to extract archive " + archive + ". Does not exist.";
-            log.error(errMsg);
-            if (!GraphicsEnvironment.isHeadless()) {
-                JOptionPane.showMessageDialog(null, errMsg, errTitle, JOptionPane.ERROR_MESSAGE);
-            }
-            return null;
-        }
+        if (!Files.exists(archive))
+            throw new IOException("Failed to extract archive " + archive + ". Does not exist.");
         Path target = outputDir.resolve(getSiteDataEntry());
 
         // Create target directory if it doesn't exist
@@ -112,7 +92,7 @@ public abstract class AbstractGitLabDownloader {
         }
 
         // Extract the zip file
-        boolean extracted = false;
+        IOException failure = null;
         try (ZipFile zipFile = new ZipFile(archive.toFile())) {
             Enumeration<? extends ZipEntry> entries = zipFile.entries();
 
@@ -147,30 +127,22 @@ public abstract class AbstractGitLabDownloader {
                 }
                 // Skip all other entries (like the top-level directory and anything outside site-data)
             }
-            extracted = true;
         } catch (java.util.zip.ZipException e) {
-            String errMsg = "Invalid or corrupted zip file: " + archive.getFileName() + " - " + e.getMessage();
-            log.error(errMsg, e);
-            if (!GraphicsEnvironment.isHeadless()) {
-                JOptionPane.showMessageDialog(null, errMsg, errTitle, JOptionPane.ERROR_MESSAGE);
-            }
+            // e.g. an HTML challenge page served with HTTP 200 instead of the zip
+            failure = new IOException("Invalid or corrupted zip file: " + archive.getFileName() + " - " + e.getMessage(), e);
         } catch (IOException e) {
-            String errMsg = "Failed to read zip file: " + archive.getFileName() + " - " + e.getMessage();
-            log.error(errMsg, e);
-            if (!GraphicsEnvironment.isHeadless()) {
-                JOptionPane.showMessageDialog(null, errMsg, errTitle, JOptionPane.ERROR_MESSAGE);
-            }
+            failure = new IOException("Failed to read zip file: " + archive.getFileName() + " - " + e.getMessage(), e);
         }
 
         // Delete the archive after extraction
         Files.delete(archive);
-        if (!extracted) {
+        if (failure != null) {
             // A partial target would be mistaken for cached data on the next run
             FileUtils.deleteDirectory(target.toFile());
-            return null;
+            throw failure;
         }
 
-        return (Files.exists(target)) ? target : null;
+        return target;
     }
 
     /**
@@ -231,22 +203,31 @@ public abstract class AbstractGitLabDownloader {
 
     /**
      * Attempts to download and extract the data for specified versions.
-     * @return path to the extracted archive where data can be found
+     * @return path to the extracted archive where data can be found, or null if the download
+     * failed (the cause is logged). Use {@link #downloadSiteDataOrThrow()} to get the cause.
      */
     public Path downloadSiteData() {
+        try {
+            return downloadSiteDataOrThrow();
+        } catch (IOException e) {
+            log.error(e.getMessage(), e);
+            return null;
+        }
+    }
+
+    /**
+     * Attempts to download and extract the data for specified versions.
+     * @return path to the extracted archive where data can be found
+     * @throws IOException if the data isn't cached and couldn't be downloaded or extracted.
+     * Nothing is cached after a failure, so the next call tries again.
+     */
+    public Path downloadSiteDataOrThrow() throws IOException {
         // Simply returns the path if data was already downloaded.
         // Check for the extracted archive to determine if the data exists.
         Path target = outputDir.resolve(getSiteDataEntry());
         if (D) System.out.println("Check if data already exists at " + target);
         if (Files.exists(target)) {
             return target;
-        }
-        String key = getDownloadURL();
-        Long failedAt = lastFailureNanos.get(key);
-        if (failedAt != null && System.nanoTime() - failedAt < FAILURE_COOLDOWN.toNanos()) {
-            log.warn("Not retrying " + version.getDisplayName() + " download: it failed less than "
-                    + FAILURE_COOLDOWN.toMinutes() + " minutes ago");
-            return null;
         }
         // Download the archive to the outputDir, then extract it and erase the archive.
         URL url;
@@ -279,31 +260,24 @@ public abstract class AbstractGitLabDownloader {
             HttpResponse<Path> response = client.send(request,
                     HttpResponse.BodyHandlers.ofFile(outputDir.resolve(getArchiveName())));
             int code = response.statusCode();
-            if (code >= 200 && code < 300) {
-                Path downloadPath = response.body(); // already saved by the handler
-                if (D) System.out.println("Done downloading to " + downloadPath);
-                Path extracted = extractArchive();
-                if (extracted != null) {
-                    lastFailureNanos.remove(key);
-                    return extracted;
-                }
-                // extractArchive already reported the failure
-            } else {
+            if (code < 200 || code >= 300) {
                 Files.deleteIfExists(response.body());
                 throw new IOException("HTTP " + code);
             }
-        } catch (Exception e) {
-            log.error("e: ", e);
-            String errMsg = "Failed to download data for " + version.getDisplayName() + " at " + getDownloadURL() + ".\n"
-                    + "The GitLab server must be down for maintenance. Please try again later.\n"
-                    + "You can disable this site data provider and continue using the application.";
-            log.error(errMsg);
-            if (!GraphicsEnvironment.isHeadless()) {
-                JOptionPane.showMessageDialog(null, errMsg, "Download Failed", JOptionPane.ERROR_MESSAGE);
-            }
+            if (D) System.out.println("Done downloading to " + response.body()); // already saved by the handler
+            return extractArchive();
+        } catch (IOException | InterruptedException | java.net.URISyntaxException e) {
+            if (e instanceof InterruptedException)
+                Thread.currentThread().interrupt();
+            throw new IOException("Failed to download data for " + version.getDisplayName() + " from "
+                    + getDownloadURL() + ": " + describe(e), e);
         }
-        lastFailureNanos.put(key, System.nanoTime());
-        return null; // Failed to download data
+    }
+
+    /** The cause in words a user can act on; some network exceptions have no message. */
+    private static String describe(Exception e) {
+        String msg = e.getMessage();
+        return msg == null || msg.isBlank() ? e.getClass().getSimpleName() : msg;
     }
 
 }
