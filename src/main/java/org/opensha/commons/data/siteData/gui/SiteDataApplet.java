@@ -5,6 +5,8 @@ import java.awt.Dimension;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
@@ -15,6 +17,7 @@ import javax.swing.JPanel;
 import javax.swing.JTextField;
 
 import org.opensha.commons.data.siteData.OrderedSiteDataProviderList;
+import org.opensha.commons.data.siteData.SiteData;
 import org.opensha.commons.data.siteData.SiteDataValue;
 import org.opensha.commons.data.siteData.gui.beans.OrderedSiteDataGUIBean;
 import org.opensha.commons.geo.Location;
@@ -98,11 +101,14 @@ public class SiteDataApplet extends JPanel implements ActionListener {
 			}
 			
 			OrderedSiteDataProviderList list = this.bean.getProviderList();
+			Map<SiteData<?>, Exception> failures = new LinkedHashMap<>();
 			ArrayList<SiteDataValue<?>> datas;
 			if (all)
-				datas = list.getAllAvailableData(loc);
+				datas = list.getAllAvailableData(loc, failures);
 			else
-				datas = list.getBestAvailableData(loc);
+				datas = list.getBestAvailableData(loc, failures);
+			if (!SiteDataFailureDialog.confirmContinue(this, list, failures, all ? null : datas))
+				return;
 			OrderedSiteDataGUIBean.showDataDisplayDialog(datas, this, loc);
 		} else if (e.getSource() == batchButton) {
 			if (batchGUI == null)

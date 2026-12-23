@@ -8,6 +8,8 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
@@ -18,7 +20,9 @@ import javax.swing.event.ChangeEvent;
 import javax.swing.event.ChangeListener;
 
 import org.opensha.commons.data.siteData.OrderedSiteDataProviderList;
+import org.opensha.commons.data.siteData.SiteData;
 import org.opensha.commons.data.siteData.SiteDataValue;
+import org.opensha.commons.data.siteData.gui.SiteDataFailureDialog;
 import org.opensha.commons.data.siteData.gui.beans.OrderedSiteDataGUIBean;
 import org.opensha.commons.geo.Location;
 import org.opensha.commons.gui.ControlPanel;
@@ -154,14 +158,22 @@ public class SiteDataControlPanel extends ControlPanel implements ScalarIMRChang
 		return loadData(false);
 	}
 	
+	/**
+	 * @return the data, or null if providers failed and the user cancelled
+	 */
 	private ArrayList<SiteDataValue<?>> loadData(boolean all) {
 		OrderedSiteDataProviderList list = dataGuiBean.getProviderList();
 		Location loc = siteGuiBean.getSite().getLocation();
 		
+		Map<SiteData<?>, Exception> failures = new LinkedHashMap<>();
+		ArrayList<SiteDataValue<?>> data;
 		if (all)
-			return list.getAllAvailableData(loc);
+			data = list.getAllAvailableData(loc, failures);
 		else
-			return list.getBestAvailableData(loc);
+			data = list.getBestAvailableData(loc, failures);
+		if (!SiteDataFailureDialog.confirmContinue(frame, list, failures, all ? null : data))
+			return null;
+		return data;
 	}
 
 	public void actionPerformed(ActionEvent e) {
@@ -169,7 +181,8 @@ public class SiteDataControlPanel extends ControlPanel implements ScalarIMRChang
 			this.setSiteParams();
 		} else if (e.getSource() == viewButton) {
 			ArrayList<SiteDataValue<?>> data = loadData(true);
-			this.displayData(data);
+			if (data != null)
+				this.displayData(data);
 		} else if (e.getSource() == allSingleComboBox) {
 			updateIMRs();
 		}
