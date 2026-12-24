@@ -123,14 +123,14 @@ public class NSHMP08_CEUS extends AttenuationRelationship implements
 
 	void initImrMap() {
 		imrMap = Maps.newHashMap();
-		imrMap.put(TORO_1997.instance(null), 0.2);
-		imrMap.put(SOMERVILLE_2001.instance(null), 0.2);
-		imrMap.put(FEA_1996.instance(null), 0.1);
-		imrMap.put(AB_2006_140.instance(null), 0.1);
-		imrMap.put(AB_2006_200.instance(null), 0.1);
-		imrMap.put(CAMPBELL_2003.instance(null), 0.1);
-		imrMap.put(TP_2005.instance(null), 0.1);
-		imrMap.put(SILVA_2002.instance(null), 0.1);
+		imrMap.put(TORO_1997.ergodicInstance(null), 0.2);
+		imrMap.put(SOMERVILLE_2001.ergodicInstance(null), 0.2);
+		imrMap.put(FEA_1996.ergodicInstance(null), 0.1);
+		imrMap.put(AB_2006_140.ergodicInstance(null), 0.1);
+		imrMap.put(AB_2006_200.ergodicInstance(null), 0.1);
+		imrMap.put(CAMPBELL_2003.ergodicInstance(null), 0.1);
+		imrMap.put(TP_2005.ergodicInstance(null), 0.1);
+		imrMap.put(SILVA_2002.ergodicInstance(null), 0.1);
 	}
 
 	@Override

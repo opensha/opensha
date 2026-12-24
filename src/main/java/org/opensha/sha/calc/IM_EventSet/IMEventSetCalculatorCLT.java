@@ -3,8 +3,6 @@ package org.opensha.sha.calc.IM_EventSet;
 
 import java.io.File;
 import java.io.IOException;
-import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
 import java.util.*;
 import java.util.logging.Level;
 
@@ -22,7 +20,6 @@ import org.opensha.commons.param.WarningParameter;
 import org.opensha.commons.param.event.ParameterChangeWarningEvent;
 import org.opensha.commons.param.event.ParameterChangeWarningListener;
 import org.opensha.commons.param.impl.StringParameter;
-import org.opensha.commons.util.DevStatus;
 import org.opensha.commons.util.FileUtils;
 import org.opensha.commons.util.ServerPrefUtils;
 import org.opensha.sha.calc.IM_EventSet.outputImpl.OriginalModCsvWriter;
@@ -45,9 +42,8 @@ import org.opensha.sha.earthquake.rupForecastImpl.WGCEP_UCERF1.WGCEP_UCERF1_EqkR
 import org.opensha.sha.earthquake.rupForecastImpl.WGCEP_UCERF_2_Final.UCERF2;
 import org.opensha.sha.earthquake.rupForecastImpl.WGCEP_UCERF_2_Final.MeanUCERF2.MeanUCERF2;
 import org.opensha.sha.imr.AttenRelRef;
-import org.opensha.sha.imr.AttenuationRelationship;
 import org.opensha.sha.imr.ScalarIMR;
-import org.opensha.sha.imr.attenRelImpl.USGS_Combined_2004_AttenRel;
+import org.opensha.sha.imr.attenRelImpl.nshmp.NSHMP_GMM_Wrapper;
 
 import com.google.common.base.Preconditions;
 
@@ -100,12 +96,7 @@ implements ParameterChangeWarningListener {
     private static final ArrayList<String> erfShortNames = new ArrayList<>();
     private static final ArrayList<String> erfLongNames = new ArrayList<>();
 
-    /**
-	 *  ArrayList that maps picklist attenRel string names to the real fully qualified
-	 *  class names
-	 */
-	private static final ArrayList<String> attenRelClasses = new ArrayList<>();
-	private static final ArrayList<String> imNames = new ArrayList<>();
+	private static final Map<String, AttenRelRef> imrRefsByName = new HashMap<>();
 
 	static {
         // Initialize ERF name map
@@ -119,57 +110,8 @@ implements ParameterChangeWarningListener {
             erfLongNames.add(erfName);
         }
 
-//		imNames.add(CY_2006_AttenRel.NAME);
-//		attenRelClasses.add(CY_2006_AttenRel.class.getName());
-//		imNames.add(CY_2008_AttenRel.NAME);
-//		attenRelClasses.add(CY_2008_AttenRel.class.getName());
-//		imNames.add(CB_2006_AttenRel.NAME);
-//		attenRelClasses.add(CB_2006_AttenRel.class.getName());
-//		imNames.add(CB_2008_AttenRel.NAME);
-//		attenRelClasses.add(CB_2008_AttenRel.class.getName());
-//		imNames.add(BA_2006_AttenRel.NAME);
-//		attenRelClasses.add(BA_2006_AttenRel.class.getName());
-//		imNames.add(BA_2008_AttenRel.NAME);
-//		attenRelClasses.add(BA_2008_AttenRel.class.getName());
-//		imNames.add(CS_2005_AttenRel.NAME);
-//		attenRelClasses.add(CS_2005_AttenRel.class.getName());
-//		imNames.add(BJF_1997_AttenRel.NAME);
-//		attenRelClasses.add(BJF_1997_AttenRel.class.getName());
-//		imNames.add(AS_1997_AttenRel.NAME);
-//		attenRelClasses.add(AS_1997_AttenRel.class.getName());
-//		imNames.add(AS_2008_AttenRel.NAME);
-//		attenRelClasses.add(AS_2008_AttenRel.class.getName());
-//		imNames.add(Campbell_1997_AttenRel.NAME);
-//		attenRelClasses.add(Campbell_1997_AttenRel.class.getName());
-//		imNames.add(SadighEtAl_1997_AttenRel.NAME);
-//		attenRelClasses.add(SadighEtAl_1997_AttenRel.class.getName());
-//		imNames.add(Field_2000_AttenRel.NAME);
-//		attenRelClasses.add(Field_2000_AttenRel.class.getName());
-//		imNames.add(Abrahamson_2000_AttenRel.NAME);
-//		attenRelClasses.add(Abrahamson_2000_AttenRel.class.getName());
-//		imNames.add(CB_2003_AttenRel.NAME);
-//		attenRelClasses.add(CB_2003_AttenRel.class.getName());
-//		imNames.add(BS_2003_AttenRel.NAME);
-//		attenRelClasses.add(BS_2003_AttenRel.class.getName());
-//		imNames.add(BC_2004_AttenRel.NAME);
-//		attenRelClasses.add(BC_2004_AttenRel.class.getName());
-//		imNames.add(GouletEtAl_2006_AttenRel.NAME);
-//		attenRelClasses.add(GouletEtAl_2006_AttenRel.class.getName());
-//		imNames.add(ShakeMap_2003_AttenRel.NAME);
-//		attenRelClasses.add(ShakeMap_2003_AttenRel.class.getName());
-//		imNames.add(SEA_1999_AttenRel.NAME);
-//		attenRelClasses.add(SEA_1999_AttenRel.class.getName());
-
-		for (AttenRelRef ref : AttenRelRef.get(ServerPrefUtils.SERVER_PREFS)) {
-			try {
-				String name = ref.getName();
-				String className = ref.getAttenRelClass().getName();
-				imNames.add(name);
-				attenRelClasses.add(className);
-			} catch (Exception e) {
-				// skip that IMR
-			}
-		}
+		for (AttenRelRef ref : AttenRelRef.get(ServerPrefUtils.SERVER_PREFS))
+			imrRefsByName.putIfAbsent(ref.getName(), ref);
 	}
 
     /**
@@ -272,67 +214,22 @@ implements ParameterChangeWarningListener {
 	}
 
 	/**
-	 * Creates the IMR instances and adds to the list of supported IMRs
-	 * @param str String
+	 * Creates an IMR from its display name and adds it to the selected models.
 	 */
-	private void setIMR(String str) {
-		if(chosenAttenuationsList == null)
-			chosenAttenuationsList = new ArrayList<ScalarIMR>();
-		String imrName = str.trim();
-		int index = imNames.indexOf(imrName);
-		createIMRClassInstance(attenRelClasses.get(index));
-	}
+	private void setIMR(String input) {
+		String name = input.trim();
+		AttenRelRef ref = imrRefsByName.get(name);
+		Preconditions.checkArgument(ref != null, "Unknown IMR '%s'", name);
+		Preconditions.checkArgument(ref != AttenRelRef.USGS_2004_COMBO,
+				"Cannot use %s in calculation of Mean and Sigma", name);
 
-	/**
-	 * Creates a class instance from a string of the full class name including packages.
-	 * This is how you dynamically make objects at runtime if you don't know which\
-	 * class beforehand. For example, if you wanted to create a BJF_1997_AttenRel you can do
-	 * it the normal way:<P>
-	 *
-	 * <code>BJF_1997_AttenRel imr = new BJF_1997_AttenRel()</code><p>
-	 *
-	 * If your not sure the user wants this one or AS_1997_AttenRel you can use this function
-	 * instead to create the same class by:<P>
-	 *
-	 * <code>BJF_1997_AttenRel imr =
-	 * (BJF_1997_AttenRel)ClassUtils.createNoArgConstructorClassInstance("org.opensha.sha.imt.attenRelImpl.BJF_1997_AttenRel");
-	 * </code><p>
-	 *
-	 */
-	protected void createIMRClassInstance(String AttenRelClassName) {
-		try {
-			Class listenerClass = ParameterChangeWarningListener.class;
-			Object[] paramObjects = new Object[] {
-					this};
-			Class[] params = new Class[] {
-					listenerClass};
-			Class imrClass = Class.forName(AttenRelClassName);
-			Constructor con = imrClass.getConstructor(params);
-			AttenuationRelationship attenRel = (AttenuationRelationship) con.newInstance(paramObjects);
-			if(attenRel.getName().equals(USGS_Combined_2004_AttenRel.NAME))
-				throw new RuntimeException("Cannot use "+USGS_Combined_2004_AttenRel.NAME+" in calculation of Mean and Sigma");
-			//setting the Attenuation with the default parameters
-			attenRel.setParamDefaults();
-			chosenAttenuationsList.add(attenRel);
-		}
-		catch (ClassCastException e) {
-			e.printStackTrace();
-		}
-		catch (ClassNotFoundException e) {
-			e.printStackTrace();
-		}
-		catch (NoSuchMethodException e) {
-			e.printStackTrace();
-		}
-		catch (InvocationTargetException e) {
-			e.printStackTrace();
-		}
-		catch (IllegalAccessException e) {
-			e.printStackTrace();
-		}
-		catch (InstantiationException e) {
-			e.printStackTrace();
-		}
+		ScalarIMR imr = ref.instance(this);
+		Preconditions.checkArgument(!(imr instanceof NSHMP_GMM_Wrapper),
+				"IM Event Set CLT does not support '%s'", name);
+		imr.setParamDefaults();
+		if (chosenAttenuationsList == null)
+			chosenAttenuationsList = new ArrayList<>();
+		chosenAttenuationsList.add(imr);
 	}
 
     /**

@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 
 import org.apache.commons.lang3.ArrayUtils;
 import org.opensha.commons.data.WeightedList;
@@ -77,11 +78,9 @@ import org.opensha.sha.imr.mod.ModAttenuationRelationship;
 import org.opensha.sha.imr.mod.impl.stewartSiteSpecific.StewartAfshariGoulet2017NonergodicGMPE;
 
 import com.google.common.base.Preconditions;
-import com.google.common.collect.ImmutableList;
 
 import org.opensha.nshmp.shaded.gmm.NshmpGmm;
 import org.opensha.nshmp.shaded.gmm.NshmpGmm.Type;
-import org.opensha.nshmp.shaded.gmm.NshmpGmmInput.Field;
 
 /**
  * This <code>enum</code> supplies references to
@@ -98,97 +97,100 @@ public enum AttenRelRef implements AttenRelSupplier {
 
 	// PRODUCTION
 	
-	ASK_2014(ASK_2014_Wrapper.class,org.opensha.sha.imr.attenRelImpl.ngaw2.ASK_2014.NAME,  org.opensha.sha.imr.attenRelImpl.ngaw2.ASK_2014.SHORT_NAME, PRODUCTION),
+	ASK_2014(org.opensha.sha.imr.attenRelImpl.ngaw2.ASK_2014.NAME,
+			org.opensha.sha.imr.attenRelImpl.ngaw2.ASK_2014.SHORT_NAME, PRODUCTION, ASK_2014_Wrapper::new),
 	
-	BSSA_2014(BSSA_2014_Wrapper.class, org.opensha.sha.imr.attenRelImpl.ngaw2.BSSA_2014.NAME, org.opensha.sha.imr.attenRelImpl.ngaw2.BSSA_2014.SHORT_NAME, PRODUCTION),
+	BSSA_2014(org.opensha.sha.imr.attenRelImpl.ngaw2.BSSA_2014.NAME,
+			org.opensha.sha.imr.attenRelImpl.ngaw2.BSSA_2014.SHORT_NAME, PRODUCTION, BSSA_2014_Wrapper::new),
 	
-	CB_2014(CB_2014_Wrapper.class,org.opensha.sha.imr.attenRelImpl.ngaw2.CB_2014.NAME, org.opensha.sha.imr.attenRelImpl.ngaw2.CB_2014.SHORT_NAME, PRODUCTION),
+	CB_2014(org.opensha.sha.imr.attenRelImpl.ngaw2.CB_2014.NAME,
+			org.opensha.sha.imr.attenRelImpl.ngaw2.CB_2014.SHORT_NAME, PRODUCTION, CB_2014_Wrapper::new),
 	
-	CY_2014(CY_2014_Wrapper.class, org.opensha.sha.imr.attenRelImpl.ngaw2.CY_2014.NAME, org.opensha.sha.imr.attenRelImpl.ngaw2.CY_2014.SHORT_NAME, PRODUCTION),
+	CY_2014(org.opensha.sha.imr.attenRelImpl.ngaw2.CY_2014.NAME,
+			org.opensha.sha.imr.attenRelImpl.ngaw2.CY_2014.SHORT_NAME, PRODUCTION, CY_2014_Wrapper::new),
 	
-	IDRISS_2014(Idriss_2014_Wrapper.class, org.opensha.sha.imr.attenRelImpl.ngaw2.Idriss_2014.NAME, org.opensha.sha.imr.attenRelImpl.ngaw2.Idriss_2014.SHORT_NAME, PRODUCTION),
+	IDRISS_2014(org.opensha.sha.imr.attenRelImpl.ngaw2.Idriss_2014.NAME,
+			org.opensha.sha.imr.attenRelImpl.ngaw2.Idriss_2014.SHORT_NAME, PRODUCTION, Idriss_2014_Wrapper::new),
 	
-	NGAWest_2014_AVG(NGAWest_2014_Averaged_AttenRel.class, NGAWest_2014_Averaged_AttenRel.NAME, NGAWest_2014_Averaged_AttenRel.SHORT_NAME, PRODUCTION),
+	NGAWest_2014_AVG(NGAWest_2014_Averaged_AttenRel.NAME, NGAWest_2014_Averaged_AttenRel.SHORT_NAME, PRODUCTION,
+			NGAWest_2014_Averaged_AttenRel::new),
 	
-	NGAWest_2014_AVG_NOIDRISS(NGAWest_2014_Averaged_AttenRel_NoIdriss.class, NGAWest_2014_Averaged_AttenRel_NoIdriss.NAME, NGAWest_2014_Averaged_AttenRel_NoIdriss.SHORT_NAME, PRODUCTION),
+	NGAWest_2014_AVG_NOIDRISS(NGAWest_2014_Averaged_AttenRel_NoIdriss.NAME,
+			NGAWest_2014_Averaged_AttenRel_NoIdriss.SHORT_NAME, PRODUCTION,
+			NGAWest_2014_Averaged_AttenRel_NoIdriss::new),
 
 	/** [NGA] Campbell & Bozorgnia (2008) */
-	CB_2008(CB_2008_AttenRel.class, CB_2008_AttenRel.NAME, CB_2008_AttenRel.SHORT_NAME, PRODUCTION),
+	CB_2008(CB_2008_AttenRel.NAME, CB_2008_AttenRel.SHORT_NAME, PRODUCTION, CB_2008_AttenRel::new),
 
 	/** [NGA] Boore & Atkinson (2008) */
-	BA_2008(BA_2008_AttenRel.class, BA_2008_AttenRel.NAME, BA_2008_AttenRel.SHORT_NAME, PRODUCTION),
+	BA_2008(BA_2008_AttenRel.NAME, BA_2008_AttenRel.SHORT_NAME, PRODUCTION, BA_2008_AttenRel::new),
 
 	/** [NGA] Abrahamson & Silva (2008) */
-	AS_2008(AS_2008_AttenRel.class, AS_2008_AttenRel.NAME, AS_2008_AttenRel.SHORT_NAME, PRODUCTION),
+	AS_2008(AS_2008_AttenRel.NAME, AS_2008_AttenRel.SHORT_NAME, PRODUCTION, AS_2008_AttenRel::new),
 
 	/** [NGA] Chiou & Youngs (2008) */
-	CY_2008(CY_2008_AttenRel.class, CY_2008_AttenRel.NAME, CY_2008_AttenRel.SHORT_NAME, PRODUCTION),
+	CY_2008(CY_2008_AttenRel.NAME, CY_2008_AttenRel.SHORT_NAME, PRODUCTION, CY_2008_AttenRel::new),
 
 	/** Goulet et al. (2006) */
-	GOULET_2006(GouletEtAl_2006_AttenRel.class, GouletEtAl_2006_AttenRel.NAME,
-			GouletEtAl_2006_AttenRel.SHORT_NAME, PRODUCTION),
+	GOULET_2006(GouletEtAl_2006_AttenRel.NAME, GouletEtAl_2006_AttenRel.SHORT_NAME, PRODUCTION,
+			GouletEtAl_2006_AttenRel::new),
 
 	/** Zhao et al. (2006) */
-	ZHAO_2006(ZhaoEtAl_2006_AttenRel.class, ZhaoEtAl_2006_AttenRel.NAME,
-			ZhaoEtAl_2006_AttenRel.SHORT_NAME, PRODUCTION),
+	ZHAO_2006(ZhaoEtAl_2006_AttenRel.NAME, ZhaoEtAl_2006_AttenRel.SHORT_NAME, PRODUCTION, ZhaoEtAl_2006_AttenRel::new),
 
 	/** Choi & Stewart (2005) */
-	CS_2005(CS_2005_AttenRel.class, CS_2005_AttenRel.NAME, CS_2005_AttenRel.SHORT_NAME, PRODUCTION),
+	CS_2005(CS_2005_AttenRel.NAME, CS_2005_AttenRel.SHORT_NAME, PRODUCTION, CS_2005_AttenRel::new),
 
 	/** Bazzuro & Cornell (2004) */
-	BC_2004(BC_2004_AttenRel.class, BC_2004_AttenRel.NAME, BC_2004_AttenRel.SHORT_NAME, PRODUCTION),
+	BC_2004(BC_2004_AttenRel.NAME, BC_2004_AttenRel.SHORT_NAME, PRODUCTION, BC_2004_AttenRel::new),
 
 	/** USGS combined */
-	USGS_2004_COMBO(USGS_Combined_2004_AttenRel.class,
-			USGS_Combined_2004_AttenRel.NAME, USGS_Combined_2004_AttenRel.SHORT_NAME, PRODUCTION),
+	USGS_2004_COMBO(USGS_Combined_2004_AttenRel.NAME, USGS_Combined_2004_AttenRel.SHORT_NAME, PRODUCTION,
+			USGS_Combined_2004_AttenRel::new),
 
 	/** Baturay & Stewart (2003) */
-	BS_2003(BS_2003_AttenRel.class, BS_2003_AttenRel.NAME, BS_2003_AttenRel.SHORT_NAME, PRODUCTION),
+	BS_2003(BS_2003_AttenRel.NAME, BS_2003_AttenRel.SHORT_NAME, PRODUCTION, BS_2003_AttenRel::new),
 
 	/** Campbell & Bozorgnia (2003) */
-	CB_2003(CB_2003_AttenRel.class, CB_2003_AttenRel.NAME, CB_2003_AttenRel.SHORT_NAME, PRODUCTION),
+	CB_2003(CB_2003_AttenRel.NAME, CB_2003_AttenRel.SHORT_NAME, PRODUCTION, CB_2003_AttenRel::new),
 
 	/** ShakeMap */
-	SHAKE_2003(ShakeMap_2003_AttenRel.class, ShakeMap_2003_AttenRel.NAME,
-			ShakeMap_2003_AttenRel.SHORT_NAME, PRODUCTION),
+	SHAKE_2003(ShakeMap_2003_AttenRel.NAME, ShakeMap_2003_AttenRel.SHORT_NAME, PRODUCTION, ShakeMap_2003_AttenRel::new),
 
 	/** Field (2000) */
-	FIELD_2000(Field_2000_AttenRel.class, Field_2000_AttenRel.NAME, Field_2000_AttenRel.SHORT_NAME, PRODUCTION),
+	FIELD_2000(Field_2000_AttenRel.NAME, Field_2000_AttenRel.SHORT_NAME, PRODUCTION, Field_2000_AttenRel::new),
 	/** Abrahamson (2000) */
-	ABRAHAM_2000(Abrahamson_2000_AttenRel.class, Abrahamson_2000_AttenRel.NAME,
-			Abrahamson_2000_AttenRel.SHORT_NAME, PRODUCTION),
+	ABRAHAM_2000(Abrahamson_2000_AttenRel.NAME, Abrahamson_2000_AttenRel.SHORT_NAME, PRODUCTION,
+			Abrahamson_2000_AttenRel::new),
 	/** McVerry et al. (2000) */
-	MCVERRY_2000(McVerryetal_2000_AttenRel.class,
-			McVerryetal_2000_AttenRel.NAME, McVerryetal_2000_AttenRel.SHORT_NAME, PRODUCTION),
+	MCVERRY_2000(McVerryetal_2000_AttenRel.NAME, McVerryetal_2000_AttenRel.SHORT_NAME, PRODUCTION,
+			McVerryetal_2000_AttenRel::new),
 
 	/** Sadigh et al. (1999) */
-	SADIGH_1999(SEA_1999_AttenRel.class, SEA_1999_AttenRel.NAME, SEA_1999_AttenRel.SHORT_NAME, PRODUCTION),
+	SADIGH_1999(SEA_1999_AttenRel.NAME, SEA_1999_AttenRel.SHORT_NAME, PRODUCTION, SEA_1999_AttenRel::new),
 
 	/** Abrahmson and Silva (1997) */
-	AS_1997(AS_1997_AttenRel.class, AS_1997_AttenRel.NAME, AS_1997_AttenRel.SHORT_NAME, PRODUCTION),
+	AS_1997(AS_1997_AttenRel.NAME, AS_1997_AttenRel.SHORT_NAME, PRODUCTION, AS_1997_AttenRel::new),
 
 	/** Boore, Joyner & Fumal (1997) */
-	BJF_1997(BJF_1997_AttenRel.class, BJF_1997_AttenRel.NAME, BJF_1997_AttenRel.SHORT_NAME, PRODUCTION),
+	BJF_1997(BJF_1997_AttenRel.NAME, BJF_1997_AttenRel.SHORT_NAME, PRODUCTION, BJF_1997_AttenRel::new),
 
 	/** Campbell (1997) */
-	CAMPBELL_1997(Campbell_1997_AttenRel.class, Campbell_1997_AttenRel.NAME,
-			Campbell_1997_AttenRel.SHORT_NAME, PRODUCTION),
+	CAMPBELL_1997(Campbell_1997_AttenRel.NAME, Campbell_1997_AttenRel.SHORT_NAME, PRODUCTION,
+			Campbell_1997_AttenRel::new),
 	/** Sadigh et al. (1997) */
-	SADIGH_1997(SadighEtAl_1997_AttenRel.class, SadighEtAl_1997_AttenRel.NAME,
-			SadighEtAl_1997_AttenRel.SHORT_NAME, PRODUCTION),
+	SADIGH_1997(SadighEtAl_1997_AttenRel.NAME, SadighEtAl_1997_AttenRel.SHORT_NAME, PRODUCTION,
+			SadighEtAl_1997_AttenRel::new),
 
 	/** Dahle et al. (1995) */
-	DAHLE_1995(DahleEtAl_1995_AttenRel.class, DahleEtAl_1995_AttenRel.NAME,
-			DahleEtAl_1995_AttenRel.SHORT_NAME, PRODUCTION),
+	DAHLE_1995(DahleEtAl_1995_AttenRel.NAME, DahleEtAl_1995_AttenRel.SHORT_NAME, PRODUCTION,
+			DahleEtAl_1995_AttenRel::new),
 	
-	NON_ERGODIC_2016(StewartAfshariGoulet2017NonergodicGMPE.class, StewartAfshariGoulet2017NonergodicGMPE.NAME, StewartAfshariGoulet2017NonergodicGMPE.SHORT_NAME, PRODUCTION),
+	NON_ERGODIC_2016(StewartAfshariGoulet2017NonergodicGMPE.NAME, StewartAfshariGoulet2017NonergodicGMPE.SHORT_NAME,
+			PRODUCTION, StewartAfshariGoulet2017NonergodicGMPE::new),
 	
-	USGS_NSHM23_ACTIVE(null, "USGS NSHM23 Active Crustal",
-			"NSHM23-Active", PRODUCTION) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
+	USGS_NSHM23_ACTIVE("USGS NSHM23 Active Crustal",
+			"NSHM23-Active", PRODUCTION, ignored -> {
 			WeightedList<NshmpGmm> fallback = WeightedList.evenlyWeighted(NshmpGmm.TOTAL_TREE_CONUS_ACTIVE_CRUST_2023);
 			List<String> featurePaths = List.of(
 					"/data/imr/nshm23_imr_regions/bay-area-alt-basin.geojson",
@@ -204,312 +206,213 @@ public enum AttenRelRef implements AttenRelSupplier {
 					throw ExceptionUtils.asRuntimeException(e);
 				}
 			}).toList();
-			return NSHMP_GMM_Wrapper.loadRegionalOverrides(fallback, overrideFeatures, Type.ACTIVE_CRUST, getName(), getShortName(), false, null);
-		}
-		
-	},
+			return NSHMP_GMM_Wrapper.loadRegionalOverrides(fallback, overrideFeatures, Type.ACTIVE_CRUST,
+					"USGS NSHM23 Active Crustal", "NSHM23-Active", false, null);
+		}),
 
-	USGS_NSHM23_STABLE_R1(null, "USGS NSHM23-R1 Stable Crustal",
-			"NSHM23-Stable-R1", PRODUCTION) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
-			// the CPA versions take care of regionalization; they are the same as the non CPA version if zSed is ommitted
-			return new NSHMP_GMM_Wrapper.Single(NshmpGmm.TOTAL_TREE_CONUS_STABLE_CRUST_2023_R1_CPA, getName(), getShortName(), false, null);
-		}
-		
-	},
+	// the CPA versions take care of regionalization; they are the same as the non CPA version if zSed is ommitted
+	USGS_NSHM23_STABLE_R1(NshmpGmm.TOTAL_TREE_CONUS_STABLE_CRUST_2023_R1_CPA, "USGS NSHM23-R1 Stable Crustal",
+			"NSHM23-Stable-R1", PRODUCTION),
 
-	USGS_NSHM23_STABLE_R2(null, "USGS NSHM23-R2 Stable Crustal",
-			"NSHM23-Stable-R2", PRODUCTION) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
-			// the CPA versions take care of regionalization; they are the same as the non CPA version if zSed is ommitted
-			return new NSHMP_GMM_Wrapper.Single(NshmpGmm.TOTAL_TREE_CONUS_STABLE_CRUST_2023_R2_CPA, getName(), getShortName(), false, null);
-		}
-		
-	},
+	// the CPA versions take care of regionalization; they are the same as the non CPA version if zSed is ommitted
+	USGS_NSHM23_STABLE_R2(NshmpGmm.TOTAL_TREE_CONUS_STABLE_CRUST_2023_R2_CPA, "USGS NSHM23-R2 Stable Crustal",
+			"NSHM23-Stable-R2", PRODUCTION),
 
-	USGS_NSHM23_INTERFACE(null, "USGS NSHM23 Interface",
-			"NSHM23-Interface", PRODUCTION) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
+	USGS_NSHM23_INTERFACE("USGS NSHM23 Interface",
+			"NSHM23-Interface", PRODUCTION, ignored -> {
 			WeightedList<NshmpGmm> fallback = WeightedList.evenlyWeighted(NshmpGmm.TOTAL_TREE_CONUS_INTERFACE_2023);
 			List<String> featurePaths = List.of(
 					"/data/imr/nshm23_imr_regions/seattle-m9.geojson");
-			List<Feature> overrideFeatures = featurePaths.stream().map(S->{
-				InputStream stream = NSHMP_GMM_Wrapper.class.getResourceAsStream(S);
-				Preconditions.checkNotNull(stream, "Could not locate %s", S);
+			List<Feature> overrideFeatures = featurePaths.stream().map(path -> {
+				InputStream stream = NSHMP_GMM_Wrapper.class.getResourceAsStream(path);
+				Preconditions.checkNotNull(stream, "Could not locate %s", path);
 				InputStreamReader reader = new InputStreamReader(stream);
-				Preconditions.checkNotNull(reader, "Could not build reader for %s", S);
+				Preconditions.checkNotNull(reader, "Could not build reader for %s", path);
 				try {
 					return Feature.read(reader);
 				} catch (IOException e) {
 					throw ExceptionUtils.asRuntimeException(e);
 				}
 			}).toList();
-			return NSHMP_GMM_Wrapper.loadRegionalOverrides(fallback, overrideFeatures, Type.SUBDUCTION_INTERFACE, getName(), getShortName(), false, null);
-		}
-		
-	},
+			return NSHMP_GMM_Wrapper.loadRegionalOverrides(fallback, overrideFeatures, Type.SUBDUCTION_INTERFACE,
+					"USGS NSHM23 Interface", "NSHM23-Interface", false, null);
+		}),
 
-	USGS_NSHM23_INTRASLAB(null, "USGS NSHM23 Intraslab",
-			"NSHM23-Slab", PRODUCTION) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
+	USGS_NSHM23_INTRASLAB("USGS NSHM23 Intraslab",
+			"NSHM23-Slab", PRODUCTION, ignored -> {
 			WeightedList<NshmpGmm> fallback = WeightedList.evenlyWeighted(NshmpGmm.TOTAL_TREE_CONUS_INTRASLAB_2023);
 			List<String> featurePaths = List.of(
 					"/data/imr/nshm23_imr_regions/seattle-m9.geojson");
-			List<Feature> overrideFeatures = featurePaths.stream().map(S->{
-				InputStream stream = NSHMP_GMM_Wrapper.class.getResourceAsStream(S);
-				Preconditions.checkNotNull(stream, "Could not locate %s", S);
+			List<Feature> overrideFeatures = featurePaths.stream().map(path -> {
+				InputStream stream = NSHMP_GMM_Wrapper.class.getResourceAsStream(path);
+				Preconditions.checkNotNull(stream, "Could not locate %s", path);
 				InputStreamReader reader = new InputStreamReader(stream);
-				Preconditions.checkNotNull(reader, "Could not build reader for %s", S);
+				Preconditions.checkNotNull(reader, "Could not build reader for %s", path);
 				try {
 					return Feature.read(reader);
 				} catch (IOException e) {
 					throw ExceptionUtils.asRuntimeException(e);
 				}
 			}).toList();
-			return NSHMP_GMM_Wrapper.loadRegionalOverrides(fallback, overrideFeatures, Type.SUBDUCTION_SLAB, getName(), getShortName(), false, null);
-		}
-		
-	},
+			return NSHMP_GMM_Wrapper.loadRegionalOverrides(fallback, overrideFeatures, Type.SUBDUCTION_SLAB,
+					"USGS NSHM23 Intraslab", "NSHM23-Slab", false, null);
+		}),
 	
-	USGS_PRVI_ACTIVE(null, "USGS PRVI25 Active Crustal",
-			"PRVI25-Active", PRODUCTION) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
-			return new NSHMP_GMM_Wrapper.Single(NshmpGmm.TOTAL_TREE_PRVI_ACTIVE_CRUST_2025, getName(), getShortName(), false, null);
-		}
-		
-	},
+	USGS_PRVI_ACTIVE(NshmpGmm.TOTAL_TREE_PRVI_ACTIVE_CRUST_2025, "USGS PRVI25 Active Crustal",
+			"PRVI25-Active", PRODUCTION),
 	
-	USGS_PRVI_INTERFACE(null, "USGS PRVI25 Interface",
-			"PRVI25-Interface", PRODUCTION) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
-			return new NSHMP_GMM_Wrapper.Single(NshmpGmm.TOTAL_TREE_PRVI_INTERFACE_2025, getName(), getShortName(), false, null);
-		}
-		
-	},
+	USGS_PRVI_INTERFACE(NshmpGmm.TOTAL_TREE_PRVI_INTERFACE_2025, "USGS PRVI25 Interface",
+			"PRVI25-Interface", PRODUCTION),
 	
-	USGS_PRVI_SLAB(null, "USGS PRVI25 Intraslab",
-			"PRVI25-Intraslab", PRODUCTION) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
-			return new NSHMP_GMM_Wrapper.Single(NshmpGmm.TOTAL_TREE_PRVI_INTRASLAB_2025, getName(), getShortName(), false, null);
-		}
-		
-	},
+	USGS_PRVI_SLAB(NshmpGmm.TOTAL_TREE_PRVI_INTRASLAB_2025, "USGS PRVI25 Intraslab", "PRVI25-Intraslab", PRODUCTION),
 
 	// DEVELOPMENT
 	
-	WRAPPED_ASK_2014(null, "NSHMP-Haz ASK (2014) Base",
-			"WrapedASK2014", DEVELOPMENT) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
-			return new NSHMP_GMM_Wrapper.Single(NshmpGmm.ASK_14_BASE, getName(), getShortName(), false, null);
-		}
-		
-	},
+	WRAPPED_ASK_2014(NshmpGmm.ASK_14_BASE, "NSHMP-Haz ASK (2014) Base", "WrapedASK2014", DEVELOPMENT),
 	
-	WRAPPED_BSSA_2014(null, "NSHMP-Haz BSSA (2014) Base",
-			"WrapedBSSA2014", DEVELOPMENT) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
-			return new NSHMP_GMM_Wrapper.Single(NshmpGmm.BSSA_14_BASE, getName(), getShortName(), false, null);
-		}
-		
-	},
+	WRAPPED_BSSA_2014(NshmpGmm.BSSA_14_BASE, "NSHMP-Haz BSSA (2014) Base", "WrapedBSSA2014", DEVELOPMENT),
 	
-	WRAPPED_NGAW2_NoIDR(null, "NSHMP-Haz NGA-W2 (2014) Base (excl. Idriss)",
-			"WrappedNGAW2-NoIdr", PRODUCTION) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
+	WRAPPED_NGAW2_NoIDR("NSHMP-Haz NGA-W2 (2014) Base (excl. Idriss)",
+			"WrappedNGAW2-NoIdr", PRODUCTION, ignored -> {
 			WeightedList<NshmpGmm> gmms = WeightedList.of(
 					new WeightedValue<>(NshmpGmm.ASK_14_BASE, 0.25),
 					new WeightedValue<>(NshmpGmm.BSSA_14_BASE, 0.25),
 					new WeightedValue<>(NshmpGmm.CB_14_BASE, 0.25),
 					new WeightedValue<>(NshmpGmm.CY_14_BASE, 0.25));
-			return new NSHMP_GMM_Wrapper.WeightedCombination(gmms, getName(), getShortName(), false, null);
-		}
-		
-	},
+			return new NSHMP_GMM_Wrapper.WeightedCombination(gmms,
+					"NSHMP-Haz NGA-W2 (2014) Base (excl. Idriss)", "WrappedNGAW2-NoIdr", false, null);
+		}),
 	
-	AG_2020_GLOBAL_INTERFACE(null, "AG (2020) Global Interface",
-			"AG2020", DEVELOPMENT) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
-			return new NSHMP_GMM_Wrapper.Single(NshmpGmm.AG_20_GLOBAL_INTERFACE, getName(), getShortName(), false, null);
-		}
-		
-	},
+	AG_2020_GLOBAL_INTERFACE(NshmpGmm.AG_20_GLOBAL_INTERFACE, "AG (2020) Global Interface", "AG2020", DEVELOPMENT),
 	
-	PSBAH_2020_GLOBAL_INTERFACE(null, "PSBAH (2020) Global Interface",
-			"PSBAH2020-Interface", DEVELOPMENT) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
-			return new NSHMP_GMM_Wrapper.Single(NshmpGmm.PSBAH_20_GLOBAL_INTERFACE, getName(), getShortName(), false, null);
-		}
-		
-	},
+	PSBAH_2020_GLOBAL_INTERFACE(NshmpGmm.PSBAH_20_GLOBAL_INTERFACE, "PSBAH (2020) Global Interface",
+			"PSBAH2020-Interface", DEVELOPMENT),
 	
-	PSBAH_2020_GLOBAL_SLAB(null, "PSBAH (2020) Global Slab",
-			"PSBAH2020-Slab", DEVELOPMENT) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
-			return new NSHMP_GMM_Wrapper.Single(NshmpGmm.PSBAH_20_GLOBAL_SLAB, getName(), getShortName(), false, null);
-		}
-		
-	},
-
+	PSBAH_2020_GLOBAL_SLAB(NshmpGmm.PSBAH_20_GLOBAL_SLAB, "PSBAH (2020) Global Slab", "PSBAH2020-Slab", DEVELOPMENT),
+	
 	/** Interpolation between periods using BA. */
-	BA_2008_INTERP(InterpolatedBA_2008_AttenRel.class,
-			InterpolatedBA_2008_AttenRel.NAME, InterpolatedBA_2008_AttenRel.SHORT_NAME, DEVELOPMENT),
+	BA_2008_INTERP(InterpolatedBA_2008_AttenRel.NAME, InterpolatedBA_2008_AttenRel.SHORT_NAME, DEVELOPMENT,
+			InterpolatedBA_2008_AttenRel::new),
 
 	/** Average of 4 NGA's. */
-	NGA_2008_4AVG(NGA_2008_Averaged_AttenRel.class,
-			NGA_2008_Averaged_AttenRel.NAME, NGA_2008_Averaged_AttenRel.SHORT_NAME, DEVELOPMENT),
+	NGA_2008_4AVG(NGA_2008_Averaged_AttenRel.NAME, NGA_2008_Averaged_AttenRel.SHORT_NAME, DEVELOPMENT,
+			NGA_2008_Averaged_AttenRel::new),
 
 	/** Average of 3 NGA's. */
-	NGA_2008_3AVG(NGA_2008_Averaged_AttenRel_NoAS.class,
-			NGA_2008_Averaged_AttenRel_NoAS.NAME, NGA_2008_Averaged_AttenRel_NoAS.SHORT_NAME, DEVELOPMENT),
+	NGA_2008_3AVG(NGA_2008_Averaged_AttenRel_NoAS.NAME, NGA_2008_Averaged_AttenRel_NoAS.SHORT_NAME, DEVELOPMENT,
+			NGA_2008_Averaged_AttenRel_NoAS::new),
 
 	/** Average of 3 NGA's used in the 20008 NSHMP */
-	NSHMP_2008(NSHMP_2008_CA.class, NSHMP_2008_CA.NAME, NSHMP_2008_CA.SHORT_NAME, DEVELOPMENT),
+	NSHMP_2008(NSHMP_2008_CA.NAME, NSHMP_2008_CA.SHORT_NAME, DEVELOPMENT, NSHMP_2008_CA::new),
 
 	/** Multiple weighted attenuation relationships used in 20008 CEUS NSHMP */
-	NSHMP_2008_CEUS(NSHMP08_CEUS.class, NSHMP08_CEUS.NAME, NSHMP08_CEUS.SHORT_NAME, ERROR), // TODO set to error, see ticket #435
+	NSHMP_2008_CEUS(NSHMP08_CEUS.NAME, NSHMP08_CEUS.SHORT_NAME, ERROR,
+			ignored -> new NSHMP08_CEUS()), // TODO set to error, see ticket #435
 
 	/** Atkinson and Booore (2006) with 140bar stress drop. For NSHMP CEUS. */
-	AB_2006_140(AB2006_140_AttenRel.class, AB2006_140_AttenRel.NAME,
-			AB2006_140_AttenRel.SHORT_NAME, DEVELOPMENT),
+	AB_2006_140(AB2006_140_AttenRel.NAME, AB2006_140_AttenRel.SHORT_NAME, DEVELOPMENT, AB2006_140_AttenRel::new),
 
 	/** Atkinson and Booore (2006) with 140bar stress drop. For NSHMP CEUS. */
-	AB_2006_200(AB2006_200_AttenRel.class, AB2006_200_AttenRel.NAME,
-			AB2006_200_AttenRel.SHORT_NAME, DEVELOPMENT),
+	AB_2006_200(AB2006_200_AttenRel.NAME, AB2006_200_AttenRel.SHORT_NAME, DEVELOPMENT, AB2006_200_AttenRel::new),
 
 	/** Campbell CEUS (2003). For NSHMP CEUS. */
-	CAMPBELL_2003(Campbell_2003_AttenRel.class, Campbell_2003_AttenRel.NAME,
-			Campbell_2003_AttenRel.SHORT_NAME, DEVELOPMENT),
+	CAMPBELL_2003(Campbell_2003_AttenRel.NAME, Campbell_2003_AttenRel.SHORT_NAME, DEVELOPMENT,
+			Campbell_2003_AttenRel::new),
 
 	/** Frankel et al. (1996). For NSHMP CEUS. */
-	FEA_1996(FrankelEtAl_1996_AttenRel.class, FrankelEtAl_1996_AttenRel.NAME,
-			FrankelEtAl_1996_AttenRel.SHORT_NAME, ERROR), // TODO set to error because of ticket #366
+	FEA_1996(FrankelEtAl_1996_AttenRel.NAME, FrankelEtAl_1996_AttenRel.SHORT_NAME, ERROR,
+			FrankelEtAl_1996_AttenRel::new), // TODO set to error because of ticket #366
 
 	/** Somerville et al. (2001). For NSHMP CEUS. */
-	SOMERVILLE_2001(SomervilleEtAl_2001_AttenRel.class,
-			SomervilleEtAl_2001_AttenRel.NAME, SomervilleEtAl_2001_AttenRel.SHORT_NAME, DEVELOPMENT),
+	SOMERVILLE_2001(SomervilleEtAl_2001_AttenRel.NAME, SomervilleEtAl_2001_AttenRel.SHORT_NAME, DEVELOPMENT,
+			SomervilleEtAl_2001_AttenRel::new),
 
 	/** Silva et al. (2002). For NSHMP CEUS. */
-	SILVA_2002(SilvaEtAl_2002_AttenRel.class, SilvaEtAl_2002_AttenRel.NAME,
-			SilvaEtAl_2002_AttenRel.SHORT_NAME, DEVELOPMENT),
+	SILVA_2002(SilvaEtAl_2002_AttenRel.NAME, SilvaEtAl_2002_AttenRel.SHORT_NAME, DEVELOPMENT,
+			SilvaEtAl_2002_AttenRel::new),
 
 	/** Toro et al. (1997). For NSHMP CEUS. */
-	TORO_1997(ToroEtAl_1997_AttenRel.class, ToroEtAl_1997_AttenRel.NAME,
-			ToroEtAl_1997_AttenRel.SHORT_NAME, DEVELOPMENT),
+	TORO_1997(ToroEtAl_1997_AttenRel.NAME, ToroEtAl_1997_AttenRel.SHORT_NAME, DEVELOPMENT, ToroEtAl_1997_AttenRel::new),
 
 	/** Tavakoli and Pezeshk (2005). For NSHMP CEUS. */
-	TP_2005(TP2005_AttenRel.class, TP2005_AttenRel.NAME, TP2005_AttenRel.SHORT_NAME, DEVELOPMENT),
+	TP_2005(TP2005_AttenRel.NAME, TP2005_AttenRel.SHORT_NAME, DEVELOPMENT, TP2005_AttenRel::new),
 	
-	USGS_NSHM27_TEMP_INTERFACE(null, "USGS NSHM27 Interface (global, temporary)",
-			"NSHM27-Interface-Temp", DEVELOPMENT) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
+	USGS_NSHM27_TEMP_INTERFACE("USGS NSHM27 Interface (global, temporary)",
+			"NSHM27-Interface-Temp", DEVELOPMENT, ignored -> {
 			WeightedList<NshmpGmm> gmms = WeightedList.of(
 					new WeightedValue<>(NshmpGmm.AG_20_GLOBAL_INTERFACE, 0.3333),
 					new WeightedValue<>(NshmpGmm.KBCG_20_GLOBAL_INTERFACE, 0.3333),
 					new WeightedValue<>(NshmpGmm.PSBAH_20_GLOBAL_INTERFACE, 0.3334));
-			return new NSHMP_GMM_Wrapper.WeightedCombination(gmms, getName(), getShortName(), false, null);
-		}
-		
-	},
-	
-	USGS_NSHM27_TEMP_SLAB(null, "USGS NSHM27 Intraslab (global, temporary)",
-			"NSHM27-Intraslab-Temp", DEVELOPMENT) {
-		
-		@Override
-		public AttenuationRelationship instance(
-				ParameterChangeWarningListener listener) {
+			return new NSHMP_GMM_Wrapper.WeightedCombination(gmms,
+					"USGS NSHM27 Interface (global, temporary)", "NSHM27-Interface-Temp", false, null);
+		}),
+
+	USGS_NSHM27_TEMP_SLAB("USGS NSHM27 Intraslab (global, temporary)",
+			"NSHM27-Intraslab-Temp", DEVELOPMENT, ignored -> {
 			WeightedList<NshmpGmm> gmms = WeightedList.of(
 					new WeightedValue<>(NshmpGmm.AG_20_GLOBAL_SLAB, 0.3333),
 					new WeightedValue<>(NshmpGmm.KBCG_20_GLOBAL_SLAB, 0.3333),
 					new WeightedValue<>(NshmpGmm.PSBAH_20_GLOBAL_SLAB, 0.3334));
-			return new NSHMP_GMM_Wrapper.WeightedCombination(gmms, getName(), getShortName(), false, null);
-		}
-		
-	},
+			return new NSHMP_GMM_Wrapper.WeightedCombination(gmms,
+					"USGS NSHM27 Intraslab (global, temporary)", "NSHM27-Intraslab-Temp", false, null);
+		}),
 
 	// EXPERIMENTAL
 	
-	GK_2014(GK_2014_Wrapper.class, org.opensha.sha.imr.attenRelImpl.ngaw2.GK_2014.NAME, org.opensha.sha.imr.attenRelImpl.ngaw2.GK_2014.SHORT_NAME, EXPERIMENTAL),
+	GK_2014(org.opensha.sha.imr.attenRelImpl.ngaw2.GK_2014.NAME,
+			org.opensha.sha.imr.attenRelImpl.ngaw2.GK_2014.SHORT_NAME, EXPERIMENTAL, GK_2014_Wrapper::new),
 	
-	MOD_ATTEN_REL(ModAttenuationRelationship.class, ModAttenuationRelationship.NAME, ModAttenuationRelationship.SHORT_NAME, EXPERIMENTAL),
+	MOD_ATTEN_REL(ModAttenuationRelationship.NAME, ModAttenuationRelationship.SHORT_NAME, EXPERIMENTAL,
+			ModAttenuationRelationship::new),
 	
-	AFSHARI_STEWART_2016(AfshariStewart_2016_AttenRel.class, AfshariStewart_2016_AttenRel.NAME, AfshariStewart_2016_AttenRel.SHORT_NAME, EXPERIMENTAL),
+	AFSHARI_STEWART_2016(AfshariStewart_2016_AttenRel.NAME, AfshariStewart_2016_AttenRel.SHORT_NAME, EXPERIMENTAL,
+			AfshariStewart_2016_AttenRel::new),
 	
-	JOINT_RUP_EXPERIMENTAL(JointRuptureExperimentalIMR.class, JointRuptureExperimentalIMR.NAME, JointRuptureExperimentalIMR.SHORT_NAME, EXPERIMENTAL),
+	JOINT_RUP_EXPERIMENTAL(JointRuptureExperimentalIMR.NAME, JointRuptureExperimentalIMR.SHORT_NAME, EXPERIMENTAL,
+			ignored -> new JointRuptureExperimentalIMR()),
 
 	// DEPRECATED
 
 	/** [NGA prelim] Campbell & Bozorgnia (2008) */
-	CB_2006(CB_2006_AttenRel.class, CB_2006_AttenRel.NAME, CB_2006_AttenRel.SHORT_NAME, DEPRECATED),
+	CB_2006(CB_2006_AttenRel.NAME, CB_2006_AttenRel.SHORT_NAME, DEPRECATED, CB_2006_AttenRel::new),
 
 	/** [NGA prelim] Boore & Atkinson (2008) */
-	BA_2006(BA_2006_AttenRel.class, BA_2006_AttenRel.NAME, BA_2006_AttenRel.SHORT_NAME, DEPRECATED),
+	BA_2006(BA_2006_AttenRel.NAME, BA_2006_AttenRel.SHORT_NAME, DEPRECATED, BA_2006_AttenRel::new),
 
 	/** [NGA prelim] Abrahamson & Silva (2008) */
-	AS_2005(AS_2005_AttenRel.class, AS_2005_AttenRel.NAME, AS_2005_AttenRel.SHORT_NAME, DEPRECATED),
+	AS_2005(AS_2005_AttenRel.NAME, AS_2005_AttenRel.SHORT_NAME, DEPRECATED, AS_2005_AttenRel::new),
 
 	/** [NGA prelim] Chiou & Youngs (2008) */
-	CY_2006(CY_2006_AttenRel.class, CY_2006_AttenRel.NAME, CY_2006_AttenRel.SHORT_NAME, DEPRECATED),
+	CY_2006(CY_2006_AttenRel.NAME, CY_2006_AttenRel.SHORT_NAME, DEPRECATED, CY_2006_AttenRel::new),
 
 	/** Site specific model */
-	SITESPEC_2006(SiteSpecific_2006_AttenRel.class,
-			SiteSpecific_2006_AttenRel.NAME, SiteSpecific_2006_AttenRel.SHORT_NAME, DEPRECATED),
+	SITESPEC_2006(SiteSpecific_2006_AttenRel.NAME, SiteSpecific_2006_AttenRel.SHORT_NAME, DEPRECATED,
+			SiteSpecific_2006_AttenRel::new),
 
 	/** Wells & Coppersmith (1994) displacement model */
-	WC_1994(WC94_DisplMagRel.class, WC94_DisplMagRel.NAME, WC94_DisplMagRel.SHORT_NAME, DEPRECATED);
+	WC_1994(WC94_DisplMagRel.NAME, WC94_DisplMagRel.SHORT_NAME, DEPRECATED, WC94_DisplMagRel::new);
 
-	private Class<? extends AttenuationRelationship> clazz;
-	private String name;
-	private String shortName;
-	private DevStatus status;
+	private final Function<ParameterChangeWarningListener, ? extends ScalarIMR> factory;
+	private final String name;
+	private final String shortName;
+	private final DevStatus status;
 
-	private AttenRelRef(Class<? extends AttenuationRelationship> clazz,
-		String name, String shortName, DevStatus status) {
-		this.clazz = clazz;
+	private AttenRelRef(String name, String shortName, DevStatus status,
+			Function<ParameterChangeWarningListener, ? extends ScalarIMR> factory) {
 		this.name = name;
 		this.shortName = shortName;
 		this.status = status;
+		this.factory = factory;
+	}
+
+	private AttenRelRef(NshmpGmm gmm, String name, String shortName, DevStatus status) {
+		this(gmm, false, name, shortName, status);
+	}
+
+	private AttenRelRef(NshmpGmm gmm, boolean parameterize, String name, String shortName,
+			DevStatus status) {
+		this(name, shortName, status,
+				ignored -> new NSHMP_GMM_Wrapper.Single(gmm, name, shortName, parameterize, null));
 	}
 
 	@Override
@@ -532,40 +435,6 @@ public enum AttenRelRef implements AttenRelSupplier {
 	 */
 	public DevStatus status() {
 		return status;
-	}
-	
-	public Class<? extends AttenuationRelationship> getAttenRelClass() {
-		return clazz;
-	}
-
-	/**
-	 * Returns a new instance of the attenuation relationship represented by
-	 * this reference.
-	 * @param listener to initialize instances with; may be <code>null</code>
-	 * @return a new <code>AttenuationRelationship</code> instance
-	 */
-	public AttenuationRelationship instance(
-			ParameterChangeWarningListener listener) {
-		try {
-			Object[] args = new Object[] { listener };
-			Class<?>[] params = new Class[] { ParameterChangeWarningListener.class };
-			Constructor<? extends AttenuationRelationship> con = clazz
-				.getConstructor(params);
-			return con.newInstance(args);
-		} catch (Exception e) {
-			// now try a no arg constructor
-			try {
-				Object[] args = new Object[] {};
-				Class<?>[] params = new Class[] {};
-				Constructor<? extends AttenuationRelationship> con = clazz
-					.getConstructor(params);
-				return con.newInstance(args);
-			} catch (Exception e1) {
-				// TODO init logging
-				e.printStackTrace();
-				return null;
-			}
-		}
 	}
 
 	/**
@@ -632,7 +501,7 @@ public enum AttenRelRef implements AttenRelSupplier {
 	 * @return a <code>List</code> of all non-deprecated
 	 *         <code>AttenuationRelationship</code>s
 	 */
-	public static List<AttenuationRelationship> instanceList(
+	public static List<ScalarIMR> instanceList(
 			ParameterChangeWarningListener listener, boolean sorted) {
 		return buildInstanceList(getAll(), listener, sorted);
 	}
@@ -648,7 +517,7 @@ public enum AttenRelRef implements AttenRelSupplier {
 	 * @return a <code>List</code> of all non-deprecated
 	 *         <code>AttenuationRelationship</code>s
 	 */
-	public static List<AttenuationRelationship> instanceList(
+	public static List<ScalarIMR> instanceList(
 			ParameterChangeWarningListener listener, boolean sorted,
 			ServerPrefs prefs) {
 		return buildInstanceList(get(prefs), listener, sorted);
@@ -664,7 +533,7 @@ public enum AttenRelRef implements AttenRelSupplier {
 	 * @return a <code>List</code> of all non-deprecated
 	 *         <code>AttenuationRelationship</code>s
 	 */
-	public static List<AttenuationRelationship> instanceList(
+	public static List<ScalarIMR> instanceList(
 			ParameterChangeWarningListener listener, boolean sorted,
 			Collection<AttenRelRef> refs) {
 		return buildInstanceList(refs, listener, sorted);
@@ -679,7 +548,7 @@ public enum AttenRelRef implements AttenRelSupplier {
 	 * @return a <code>List</code> of all non-deprecated
 	 *         <code>AttenuationRelationship</code>s
 	 */
-	public static List<AttenuationRelationship> instanceList(
+	public static List<ScalarIMR> instanceList(
 			ParameterChangeWarningListener listener, boolean sorted,
 			AttenRelRef... refs) {
 		return buildInstanceList(Arrays.asList(refs), listener, sorted);
@@ -694,16 +563,16 @@ public enum AttenRelRef implements AttenRelSupplier {
 	 *        <code>AttenuationRelationship</code> references to be retrieved
 	 * @return a <code>List</code> of <code>AttenuationRelationship</code>s
 	 */
-	public static List<AttenuationRelationship> instanceList(
+	public static List<ScalarIMR> instanceList(
 			ParameterChangeWarningListener listener, boolean sorted,
 			DevStatus... stati) {
 		return buildInstanceList(get(stati), listener, sorted);
 	}
 
-	private static List<AttenuationRelationship> buildInstanceList(
+	private static List<ScalarIMR> buildInstanceList(
 			Collection<AttenRelRef> arrSet,
 			ParameterChangeWarningListener listener, boolean sorted) {
-		List<AttenuationRelationship> arList = new ArrayList<AttenuationRelationship>();
+		List<ScalarIMR> arList = new ArrayList<>(arrSet.size());
 		for (AttenRelRef arr : arrSet) {
 			arList.add(arr.instance(listener));
 		}
@@ -713,9 +582,21 @@ public enum AttenRelRef implements AttenRelSupplier {
 
 	@Override
 	public ScalarIMR get() {
-		ScalarIMR instance = instance(null);
-		instance.setParamDefaults();
-		return instance;
+		ScalarIMR imr = instance(null);
+		imr.setParamDefaults();
+		return imr;
+	}
+	
+	public ScalarIMR instance(ParameterChangeWarningListener listener) {
+		return factory.apply(listener);
+	}
+	
+	public ErgodicIMR ergodicInstance(ParameterChangeWarningListener listener) {
+		ScalarIMR instance = instance(listener);
+		Preconditions.checkNotNull(instance, "Instance is null for %s", name);
+		Preconditions.checkState(instance instanceof ErgodicIMR, "%s is not an ErgodicIMR instance; class: %s",
+				name, instance.getClass());
+		return (ErgodicIMR)instance;
 	}
 
 }

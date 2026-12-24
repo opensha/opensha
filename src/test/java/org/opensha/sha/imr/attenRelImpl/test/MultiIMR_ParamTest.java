@@ -24,26 +24,19 @@ import org.opensha.sha.imr.param.SiteParams.Vs30_Param;
 
 public class MultiIMR_ParamTest {
 	
-	private static List<? extends ErgodicIMR> imrs;
 	private static ArrayList<ArrayList<ErgodicIMR>> bundles;
 	
 	private static int imrs_per_bundle = 3;
 
 	@BeforeClass
 	public static void setUpBeforeClass() throws Exception {
-//		AttenuationRelationshipsInstance inst = new AttenuationRelationshipsInstance();
-//		imrs = inst.createIMRClassInstance(null);
-		imrs = AttenRelRef.instanceList(null, true);
-		for (int i=imrs.size()-1; i>=0; i--) {
-			ScalarIMR imr = imrs.get(i);
-			if (imr instanceof MultiIMR_Averaged_AttenRel)
-				imrs.remove(i);
-			else if (imr instanceof StewartAfshariGoulet2017NonergodicGMPE)
-				imrs.remove(i);
-			else if (imr instanceof NSHMP_GMM_Wrapper)
-				imrs.remove(i);
-			
+		List<ErgodicIMR> imrs = new ArrayList<>();
+		for (ScalarIMR imr : AttenRelRef.instanceList(null, true)) {
+			if (imr instanceof MultiIMR_Averaged_AttenRel || imr instanceof StewartAfshariGoulet2017NonergodicGMPE
+					|| imr instanceof NSHMP_GMM_Wrapper)
+				continue;
 			imr.setParamDefaults();
+			imrs.add((ErgodicIMR) imr);
 		}
 		
 //		Collections.shuffle(imrs);
