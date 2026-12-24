@@ -203,13 +203,93 @@ public class WeightedList<E> extends AbstractList<WeightedValue<E>> implements X
 	}
 	
 	/**
-	 * Convenience method for pre-specified varags values. Note that, when using this method,
+	 * Convenience method for pre-specified values. Note that, when using this method,
 	 * the returned list is unmodifiable.
 	 * 
 	 * @param values list of values
 	 */
 	public static <E> Unmodifiable<E> of(List<WeightedValue<E>> values) {
 		return new Unmodifiable<>(values, false);
+	}
+	
+	/**
+	 * Convenience method for 2 pre-specified values. Note that, when using this method,
+	 * the returned list is unmodifiable.
+	 */
+	public static <E> Unmodifiable<E> of(
+				E value1, double weight1,
+				E value2, double weight2) {
+		return new Unmodifiable<>(List.of(
+				new WeightedValue<>(value1, weight1),
+				new WeightedValue<>(value2, weight2)), false);
+	}
+	
+	/**
+	 * Convenience method for 3 pre-specified values. Note that, when using this method,
+	 * the returned list is unmodifiable.
+	 */
+	public static <E> Unmodifiable<E> of(
+				E value1, double weight1,
+				E value2, double weight2,
+				E value3, double weight3) {
+		return new Unmodifiable<>(List.of(
+				new WeightedValue<>(value1, weight1),
+				new WeightedValue<>(value2, weight2),
+				new WeightedValue<>(value3, weight3)), false);
+	}
+	
+	/**
+	 * Convenience method for 4 pre-specified values. Note that, when using this method,
+	 * the returned list is unmodifiable.
+	 */
+	public static <E> Unmodifiable<E> of(
+				E value1, double weight1,
+				E value2, double weight2,
+				E value3, double weight3,
+				E value4, double weight4) {
+		return new Unmodifiable<>(List.of(
+				new WeightedValue<>(value1, weight1),
+				new WeightedValue<>(value2, weight2),
+				new WeightedValue<>(value3, weight3),
+				new WeightedValue<>(value4, weight4)), false);
+	}
+	
+	/**
+	 * Convenience method for 5 pre-specified values. Note that, when using this method,
+	 * the returned list is unmodifiable.
+	 */
+	public static <E> Unmodifiable<E> of(
+				E value1, double weight1,
+				E value2, double weight2,
+				E value3, double weight3,
+				E value4, double weight4,
+				E value5, double weight5) {
+		return new Unmodifiable<>(List.of(
+				new WeightedValue<>(value1, weight1),
+				new WeightedValue<>(value2, weight2),
+				new WeightedValue<>(value3, weight3),
+				new WeightedValue<>(value4, weight4),
+				new WeightedValue<>(value5, weight5)), false);
+	}
+	
+	/**
+	 * Convenience method for 6 pre-specified values. Note that, when using this method,
+	 * the returned list is unmodifiable.
+	 */
+	public static <E> Unmodifiable<E> of(
+				E value1, double weight1,
+				E value2, double weight2,
+				E value3, double weight3,
+				E value4, double weight4,
+				E value5, double weight5,
+				E value6, double weight6) {
+		return new Unmodifiable<>(List.of(
+				new WeightedValue<>(value1, weight1),
+				new WeightedValue<>(value2, weight2),
+				new WeightedValue<>(value3, weight3),
+				new WeightedValue<>(value4, weight4),
+				new WeightedValue<>(value5, weight5),
+				new WeightedValue<>(value6, weight6)), false);
 	}
 	
 	public WeightedList(List<WeightedValue<E>> list) {
