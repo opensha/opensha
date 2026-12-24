@@ -46,13 +46,13 @@ public class NSHMP08_CEUS_Grid extends NSHMP08_CEUS implements GridIMR {
 	@Override
 	void initImrMap() {
 		imrMap = Maps.newHashMap();
-		imrMap.put(TORO_1997.instance(null), 0.25);
-		imrMap.put(FEA_1996.instance(null), 0.125);
-		imrMap.put(AB_2006_140.instance(null), 0.125);
-		imrMap.put(AB_2006_200.instance(null), 0.125);
-		imrMap.put(CAMPBELL_2003.instance(null), 0.125);
-		imrMap.put(TP_2005.instance(null), 0.125);
-		imrMap.put(SILVA_2002.instance(null), 0.125);
+		imrMap.put(TORO_1997.ergodicInstance(null), 0.25);
+		imrMap.put(FEA_1996.ergodicInstance(null), 0.125);
+		imrMap.put(AB_2006_140.ergodicInstance(null), 0.125);
+		imrMap.put(AB_2006_200.ergodicInstance(null), 0.125);
+		imrMap.put(CAMPBELL_2003.ergodicInstance(null), 0.125);
+		imrMap.put(TP_2005.ergodicInstance(null), 0.125);
+		imrMap.put(SILVA_2002.ergodicInstance(null), 0.125);
 	}
 	
 	static {

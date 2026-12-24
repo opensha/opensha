@@ -2,15 +2,15 @@ package org.opensha.sha.imr.attenRelImpl.nshmp;
 
 import org.opensha.sha.imr.AttenRelSupplier;
 import org.opensha.sha.imr.ScalarIMR;
+import org.opensha.sha.imr.attenRelImpl.nshmp.NSHMP_GMM_Wrapper.Options;
 
 import org.opensha.nshmp.shaded.gmm.NshmpGmm;
 
 public class NSHMP_AttenRelSupplier implements AttenRelSupplier {
 	
-	private NshmpGmm gmm;
-	private String shortName;
-	private boolean parameterize;
-	private GroundMotionLogicTreeFilter treefilter;
+	private final NshmpGmm gmm;
+	private final Options options;
+	private final GroundMotionLogicTreeFilter treefilter;
 
 	public NSHMP_AttenRelSupplier(NshmpGmm gmm) {
 		this(gmm, true);
@@ -26,14 +26,14 @@ public class NSHMP_AttenRelSupplier implements AttenRelSupplier {
 	
 	public NSHMP_AttenRelSupplier(NshmpGmm gmm, String shortName, boolean parameterize, GroundMotionLogicTreeFilter treefilter) {
 		this.gmm = gmm;
-		this.shortName = shortName;
-		this.parameterize = parameterize;
+		this.options = new Options(gmm.toString(), shortName, parameterize);
 		this.treefilter = treefilter;
 	}
 
 	@Override
 	public ScalarIMR get() {
-		NSHMP_GMM_Wrapper ret = new NSHMP_GMM_Wrapper.Single(gmm, shortName, parameterize);
+		NSHMP_GMM_Wrapper ret = new NSHMP_GMM_Wrapper.Single(gmm, options);
+		ret.setParamDefaults();
 		if (treefilter != null)
 			ret.setGroundMotionTreeFilter(treefilter);
 		return ret;
@@ -41,12 +41,12 @@ public class NSHMP_AttenRelSupplier implements AttenRelSupplier {
 
 	@Override
 	public String getShortName() {
-		return shortName;
+		return options.shortName();
 	}
 
 	@Override
 	public String getName() {
-		return gmm.toString();
+		return options.name();
 	}
 
 }

@@ -6,6 +6,7 @@ import org.opensha.sha.imr.attenRelImpl.ProductionIMRsBasicConsitencyTest;
 import org.opensha.sha.imr.attenRelImpl.ProductionIMRsInstantiationTest;
 import org.opensha.sha.imr.attenRelImpl.ngaw2.NGAW2_Tests;
 import org.opensha.sha.imr.attenRelImpl.ngaw2.NGAW2_WrapperTest;
+import org.opensha.sha.imr.attenRelImpl.nshmp.NSHMP_GMM_WrapperTest;
 import org.opensha.sha.imr.mod.ModAttenuationRelationshipTest;
 
 @RunWith(Suite.class)
@@ -30,6 +31,7 @@ import org.opensha.sha.imr.mod.ModAttenuationRelationshipTest;
 	MultiIMR_ParamTest.class,
 	
 	NGAW2_WrapperTest.class,
+	NSHMP_GMM_WrapperTest.class,
 	NGAW2_Tests.class,
 	ModAttenuationRelationshipTest.class,
 	ProductionIMRsInstantiationTest.class,
