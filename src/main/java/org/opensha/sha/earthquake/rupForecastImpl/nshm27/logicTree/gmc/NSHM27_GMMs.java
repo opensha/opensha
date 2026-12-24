@@ -116,7 +116,7 @@ public class NSHM27_GMMs {
 
 		@Override
 		public TectonicRegionType getTectonicRegion() {
-			return TectonicRegionType.SUBDUCTION_INTERFACE;
+			return TectonicRegionType.SUBDUCTION_SLAB;
 		}
 
 	}
