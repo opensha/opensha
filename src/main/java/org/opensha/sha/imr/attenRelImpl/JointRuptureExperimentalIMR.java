@@ -54,7 +54,7 @@ public class JointRuptureExperimentalIMR extends NSHMP_GMM_Wrapper {
 	public static final String SHORT_NAME = "JointRupExperimentIMR";
 	
 	public static final NshmpGmm DEFAULT_CRUSTAL_GMM = NshmpGmm.ASK_14_BASE;
-	public static final NshmpGmm DEFAULT_INTERFACE_GMM = NshmpGmm.PSBAH_20_GLOBAL_INTERFACE_NO_EPI;
+	public static final NshmpGmm DEFAULT_INTERFACE_GMM = NshmpGmm.PSBAH_20_GLOBAL_INTERFACE_BASE;
 
 	public static final String CRUSTAL_GMM_PROP_NAME = "JointRupCrustalGMM";
 	public static final String INTERFACE_GMM_PROP_NAME = "JointRupInterfaceGMM";
