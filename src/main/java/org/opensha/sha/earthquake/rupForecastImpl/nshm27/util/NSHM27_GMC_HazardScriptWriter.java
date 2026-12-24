@@ -23,6 +23,7 @@ import org.opensha.commons.logicTree.LogicTreeNode;
 import org.opensha.commons.logicTree.sampling.LogicTreePointSetMapper;
 import org.opensha.commons.logicTree.sampling.SamplingMethod;
 import org.opensha.sha.earthquake.faultSysSolution.FaultSystemSolution;
+import org.opensha.sha.earthquake.faultSysSolution.hazard.mpj.MPJ_LogicTreeHazardCalc;
 import org.opensha.sha.earthquake.faultSysSolution.modules.SolutionLogicTree;
 import org.opensha.sha.earthquake.faultSysSolution.mpj.HPCConfig;
 import org.opensha.sha.earthquake.faultSysSolution.mpj.HazardConfig;
@@ -116,6 +117,9 @@ public class NSHM27_GMC_HazardScriptWriter {
 		if (regionFile.isFile() && !cmd.hasOption("hazard-gridded-region") && !cmd.hasOption("hazard-grid-spacing"))
 			hazardBuilder.region(GriddedRegion.fromFeature(Feature.read(regionFile)));
 		HazardConfig hazard = hazardBuilder.forCMD(cmd).build();
+		double[] periods = hazard.periods();
+		NSHM27_GMMs.validateEpistemicTrees(periods == null || periods.length == 0
+				? MPJ_LogicTreeHazardCalc.PERIODS_DEFAULT : periods);
 		File sites = new File(sourceDir, "hazard_sites.csv");
 		if (!sites.isFile())
 			sites = null;

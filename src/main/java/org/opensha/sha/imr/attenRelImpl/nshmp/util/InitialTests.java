@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.opensha.commons.param.Parameter;
+import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.gmc.NSHM27_GMMs;
 import org.opensha.sha.imr.AttenRelRef;
 import org.opensha.sha.imr.attenRelImpl.nshmp.GroundMotionLogicTreeFilter;
 import org.opensha.sha.imr.attenRelImpl.nshmp.NSHMP_GMM_Wrapper;
@@ -67,7 +68,9 @@ class InitialTests {
 
 //		NshmpGmm[] gmms = { NshmpGmm.TOTAL_TREE_CONUS_STABLE_CRUST_2023_R2_CPA };
 		
-		NshmpGmm[] gmms = { NshmpGmm.ATKINSON_10_CALDERA, NshmpGmm.COMBINED_HAWAII_2021_SHALLOW };
+//		NshmpGmm[] gmms = { NshmpGmm.ATKINSON_10_CALDERA, NshmpGmm.COMBINED_HAWAII_2021_SHALLOW };
+		NshmpGmm[] gmms = { NSHM27_GMMs.ACTIVE_GMM, NSHM27_GMMs.INTERFACE_GMM, NSHM27_GMMs.SLAB_GMM,
+				NshmpGmm.PRVI_2025_INTRASLAB_ADJUSTED, NshmpGmm.PRVI_2025_INTRASLAB, NshmpGmm.PRVI_2025_INTRASLAB_ADJUSTED};
 		
 //		NshmpGroundMotionModel gmm = NshmpGmm.ASK_14.instance(NshmpImt.PGA);
 //		NshmpGroundMotionModel gmm = NshmpGmm.ASK_14_BASE.instance(NshmpImt.PGA);
@@ -99,7 +102,7 @@ class InitialTests {
 				continue;
 			}
 		}
-		System.exit(0);
+//		System.exit(0);
 		
 //		wrappers.add((NSHMP_GMM_Wrapper)AttenRelRef.USGS_NSHM23_ACTIVE.get());
 //		
@@ -216,6 +219,7 @@ class InitialTests {
 			
 			System.out.println();
 		}
+		System.exit(0);
 		
 		NSHMP_GMM_Wrapper listGMM = (NSHMP_GMM_Wrapper)AttenRelRef.USGS_NSHM23_ACTIVE.get();
 		listGMM.setParamDefaults();

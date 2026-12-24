@@ -1,15 +1,20 @@
 package org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.gmc;
 
+import java.util.List;
 import java.util.Map;
 
 import org.opensha.commons.logicTree.AffectsNone;
 import org.opensha.commons.logicTree.LogicTreeNode;
 import org.opensha.nshmp.shaded.gmm.NshmpGmm;
+import org.opensha.nshmp.shaded.gmm.NshmpGmmInput;
+import org.opensha.nshmp.shaded.gmm.NshmpImt;
 import org.opensha.sha.imr.AttenRelRef;
 import org.opensha.sha.imr.AttenRelSupplier;
 import org.opensha.sha.imr.attenRelImpl.nshmp.NSHMP_AttenRelSupplier;
 import org.opensha.sha.imr.logicTree.ScalarIMRsLogicTreeNode;
 import org.opensha.sha.util.TectonicRegionType;
+
+import com.google.common.base.Preconditions;
 
 public class NSHM27_GMMs {
 
@@ -18,10 +23,32 @@ public class NSHM27_GMMs {
 	public static AttenRelRef SLAB_REF = AttenRelRef.USGS_NSHM27_SLAB;
 	public static AttenRelRef VOLCANIC_REF = ACTIVE_REF;
 
-	// TODO: update to the actual GMMs
+	// TODO: enable strict mode when replacing the temporary GMMs. The temporary slab model splits each
+	// epistemic choice into two sigma leaves.
+	private static final boolean STRICT_EPISTEMIC_TREE = false;
+
 	public static NshmpGmm ACTIVE_GMM = NshmpGmm.PRVI_2025_ACTIVE_CRUST_SIGMA_NGA;
 	public static NshmpGmm INTERFACE_GMM = NshmpGmm.PRVI_2025_INTERFACE_SIGMA_NGA;
 	public static NshmpGmm SLAB_GMM = NshmpGmm.PRVI_2025_INTRASLAB_SIGMA_NGA;
+
+	/**
+	 * Checks the configured GMMs at a reference input for each hazard period. The sampled epistemic level assumes
+	 * that the corresponding weights and labels apply throughout the model's input domain.
+	 */
+	public static void validateEpistemicTrees(double[] periods) {
+		NshmpGmmInput input = NshmpGmmInput.builder().withDefaults().build();
+		List<NshmpGmm> gmms = List.of(Crustal.CRUSTAL.gmm, Interface.INTERFACE.gmm, Intraslab.INTRASLAB.gmm);
+		for (double period : periods) {
+			Preconditions.checkArgument(Double.isFinite(period) && (period >= 0d || period == -1d),
+					"Invalid GMC hazard period: %s", period);
+			NshmpImt imt = period == 0d ? NshmpImt.PGA : period == -1d ? NshmpImt.PGV : NshmpImt.fromPeriod(period);
+			for (NshmpGmm gmm : gmms) {
+				String context = gmm.name() + " (" + imt + ")";
+				Preconditions.checkState(gmm.supportedImts().contains(imt), "%s does not support %s", gmm.name(), imt);
+				NSHM27_GMM_EpistemicModels.validateTree(gmm.instance(imt).calc(input), context, STRICT_EPISTEMIC_TREE);
+			}
+		}
+	}
 	
 	@AffectsNone
 	public enum Crustal implements ScalarIMRsLogicTreeNode, LogicTreeNode.FixedWeightNode {
