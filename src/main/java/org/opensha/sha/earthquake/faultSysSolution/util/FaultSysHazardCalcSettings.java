@@ -100,13 +100,13 @@ public class FaultSysHazardCalcSettings {
 			}
 		}
 		
-		for (TectonicRegionType trt : List.copyOf(suppliers.keySet())) { // wrap in a list as we will be modifying the map
-			AttenRelSupplier origSupplier = suppliers.get(trt);
-			AttenRelSupplier supplier = origSupplier;
-			
-			if (paramsNodes != null)
-				// wrap with node parameter overrides
-				suppliers.put(trt, new NodeParamOverrideSupplier(supplier, paramsNodes));
+		if (paramsNodes != null) {
+			// A sole supplier serves all source TRTs. Its map key can be a placeholder.
+			boolean trtSpecific = suppliers.size() > 1;
+			for (Map.Entry<TectonicRegionType, AttenRelSupplier> entry : suppliers.entrySet()) {
+				TectonicRegionType assignedTRT = trtSpecific ? entry.getKey() : null;
+				entry.setValue(new NodeParamOverrideSupplier(entry.getValue(), assignedTRT, paramsNodes));
+			}
 		}
 		
 		return suppliers;
@@ -114,24 +114,36 @@ public class FaultSysHazardCalcSettings {
 	
 	public static class NodeParamOverrideSupplier implements AttenRelSupplier {
 		
-		private AttenRelSupplier supplier;
-		private Collection<ScalarIMR_ParamsLogicTreeNode> params;
+		private final AttenRelSupplier supplier;
+		private final TectonicRegionType assignedTRT;
+		private final Collection<ScalarIMR_ParamsLogicTreeNode> params;
 
 		public NodeParamOverrideSupplier(AttenRelSupplier supplier, ScalarIMR_ParamsLogicTreeNode params) {
 			this(supplier, List.of(params));
 		}
 		
 		public NodeParamOverrideSupplier(AttenRelSupplier supplier, Collection<ScalarIMR_ParamsLogicTreeNode> params) {
+			this(supplier, null, params);
+		}
+
+		public NodeParamOverrideSupplier(AttenRelSupplier supplier, TectonicRegionType assignedTRT,
+				Collection<ScalarIMR_ParamsLogicTreeNode> params) {
 			this.supplier = supplier;
+			this.assignedTRT = assignedTRT;
 			this.params = params;
 		}
 
 		@Override
 		public ScalarIMR get() {
 			ScalarIMR gmm = supplier.get();
-			for (ScalarIMR_ParamsLogicTreeNode myParams : params)
-				if (myParams.isApplicableTo(gmm))
-					myParams.setParams(gmm);
+			for (ScalarIMR_ParamsLogicTreeNode myParams : params) {
+				if (assignedTRT == null) {
+					if (myParams.isApplicableTo(gmm))
+						myParams.setParams(gmm);
+				} else if (myParams.isApplicableTo(gmm, assignedTRT)) {
+					myParams.setParams(gmm, assignedTRT);
+				}
+			}
 			return gmm;
 		}
 

@@ -9,34 +9,16 @@ import org.opensha.sha.imr.ScalarIMR;
 import org.opensha.sha.imr.attenRelImpl.nshmp.GroundMotionLogicTreeFilter;
 import org.opensha.sha.imr.attenRelImpl.nshmp.NSHMP_GMM_Wrapper;
 import org.opensha.sha.imr.logicTree.ScalarIMR_ParamsLogicTreeNode;
+import org.opensha.sha.imr.logicTree.ScalarIMR_ParamsLogicTreeNode.AllTRTs;
+import org.opensha.sha.imr.logicTree.ScalarIMR_ParamsLogicTreeNode.SingleTRT;
 import org.opensha.sha.util.TectonicRegionType;
 
 import com.google.common.base.Preconditions;
 
 public class NSHM27_GMM_EpistemicModels {
 	
-	public static void setParams(ScalarIMR imr, String matchStr, TectonicRegionType trt) {
-		NSHMP_GMM_Wrapper gmm = (NSHMP_GMM_Wrapper)imr;
-		if (trt != null && gmm.getTRT() != trt)
-			// doesn't apply to this one, do nothing
-			return;
-		GroundMotionLogicTreeFilter upstream = gmm.getGroundMotionTreeFilter();
-		GroundMotionLogicTreeFilter filter;
-		if (upstream == null) {
-			filter = new GroundMotionLogicTreeFilter.StringMatching(matchStr);
-		} else {
-			Preconditions.checkState(upstream instanceof GroundMotionLogicTreeFilter.StringMatching,
-					"Can only combine with other string matching filters");
-			String[] required = ((GroundMotionLogicTreeFilter.StringMatching)upstream).getRequired();
-			required = Arrays.copyOf(required, required.length+1);
-			required[required.length-1] = matchStr;
-			filter = new GroundMotionLogicTreeFilter.StringMatching(required);
-		}
-		gmm.setGroundMotionTreeFilter(filter);
-	}
-	
 	@AffectsNone
-	public enum Generic implements ScalarIMR_ParamsLogicTreeNode, FixedWeightNode {
+	public enum Generic implements AllTRTs, FixedWeightNode {
 		EPI_LOW("Low", "Low", NshmpGroundMotions.EPI_LO, 0.185d),
 		EPI_OFF("Off", "Off", NshmpGroundMotions.EPI_OFF, 0.63d),
 		EPI_HIGH("High", "High", NshmpGroundMotions.EPI_HI, 0.185d);
@@ -80,7 +62,20 @@ public class NSHM27_GMM_EpistemicModels {
 
 		@Override
 		public void setParams(ScalarIMR imr) {
-			NSHM27_GMM_EpistemicModels.setParams(imr, matchStr, null);
+			NSHMP_GMM_Wrapper gmm = (NSHMP_GMM_Wrapper) imr;
+			GroundMotionLogicTreeFilter upstream = gmm.getGroundMotionTreeFilter();
+			GroundMotionLogicTreeFilter filter;
+			if (upstream == null) {
+				filter = new GroundMotionLogicTreeFilter.StringMatching(matchStr);
+			} else {
+				Preconditions.checkState(upstream instanceof GroundMotionLogicTreeFilter.StringMatching,
+						"Can only combine with other string matching filters");
+				String[] required = ((GroundMotionLogicTreeFilter.StringMatching) upstream).getRequired();
+				required = Arrays.copyOf(required, required.length + 1);
+				required[required.length - 1] = matchStr;
+				filter = new GroundMotionLogicTreeFilter.StringMatching(required);
+			}
+			gmm.setGroundMotionTreeFilter(filter);
 		}
 
 	}
@@ -101,18 +96,23 @@ public class NSHM27_GMM_EpistemicModels {
 		@Override public String getFilePrefix() { return "CRUSTAL_"+model.getFilePrefix(); }
 		@Override public String getShortName() { return model.getShortName(); }
 		@Override public String getName() { return model.getName(); }
-		@Override public boolean isApplicableTo(ScalarIMR imr) { return model.isApplicableTo(imr); }
 
 		@Override
-		public void setParams(ScalarIMR imr) {
-			NSHM27_GMM_EpistemicModels.setParams(imr, model.matchStr, TectonicRegionType.ACTIVE_SHALLOW);
-			NSHM27_GMM_EpistemicModels.setParams(imr, model.matchStr, TectonicRegionType.VOLCANIC);
+		public boolean isApplicableTo(ScalarIMR imr, TectonicRegionType assignedTRT) {
+			return (assignedTRT == TectonicRegionType.ACTIVE_SHALLOW || assignedTRT == TectonicRegionType.VOLCANIC)
+					&& model.isApplicableTo(imr);
+		}
+
+		@Override
+		public void setParams(ScalarIMR imr, TectonicRegionType assignedTRT) {
+			if (isApplicableTo(imr, assignedTRT))
+				model.setParams(imr);
 		}
 
 	}
 	
 	@AffectsNone
-	public enum Interface implements ScalarIMR_ParamsLogicTreeNode, FixedWeightNode {
+	public enum Interface implements SingleTRT, FixedWeightNode {
 		EPI_LOW(Generic.EPI_LOW),
 		EPI_OFF(Generic.EPI_OFF),
 		EPI_HIGH(Generic.EPI_HIGH);
@@ -127,17 +127,26 @@ public class NSHM27_GMM_EpistemicModels {
 		@Override public String getFilePrefix() { return "INTERFACE_"+model.getFilePrefix(); }
 		@Override public String getShortName() { return model.getShortName(); }
 		@Override public String getName() { return model.getName(); }
-		@Override public boolean isApplicableTo(ScalarIMR imr) { return model.isApplicableTo(imr); }
 
 		@Override
-		public void setParams(ScalarIMR imr) {
-			NSHM27_GMM_EpistemicModels.setParams(imr, model.matchStr, TectonicRegionType.SUBDUCTION_INTERFACE);
+		public TectonicRegionType getTectonicRegion() {
+			return TectonicRegionType.SUBDUCTION_INTERFACE;
+		}
+
+		@Override
+		public boolean isApplicableToIMR(ScalarIMR imr) {
+			return model.isApplicableTo(imr);
+		}
+
+		@Override
+		public void setParamsForIMR(ScalarIMR imr) {
+			model.setParams(imr);
 		}
 
 	}
 	
 	@AffectsNone
-	public enum Intraslab implements ScalarIMR_ParamsLogicTreeNode, FixedWeightNode {
+	public enum Intraslab implements SingleTRT, FixedWeightNode {
 		EPI_LOW(Generic.EPI_LOW),
 		EPI_OFF(Generic.EPI_OFF),
 		EPI_HIGH(Generic.EPI_HIGH);
@@ -152,11 +161,20 @@ public class NSHM27_GMM_EpistemicModels {
 		@Override public String getFilePrefix() { return "SLAB_"+model.getFilePrefix(); }
 		@Override public String getShortName() { return model.getShortName(); }
 		@Override public String getName() { return model.getName(); }
-		@Override public boolean isApplicableTo(ScalarIMR imr) { return model.isApplicableTo(imr); }
 
 		@Override
-		public void setParams(ScalarIMR imr) {
-			NSHM27_GMM_EpistemicModels.setParams(imr, model.matchStr, TectonicRegionType.SUBDUCTION_SLAB);
+		public TectonicRegionType getTectonicRegion() {
+			return TectonicRegionType.SUBDUCTION_SLAB;
+		}
+
+		@Override
+		public boolean isApplicableToIMR(ScalarIMR imr) {
+			return model.isApplicableTo(imr);
+		}
+
+		@Override
+		public void setParamsForIMR(ScalarIMR imr) {
+			model.setParams(imr);
 		}
 
 	}

@@ -7,7 +7,7 @@ import org.opensha.commons.logicTree.LogicTreeBranch;
 import org.opensha.sha.imr.ScalarIMR;
 import org.opensha.sha.imr.attenRelImpl.nshmp.GroundMotionLogicTreeFilter;
 import org.opensha.sha.imr.attenRelImpl.nshmp.NSHMP_GMM_Wrapper;
-import org.opensha.sha.imr.logicTree.ScalarIMR_ParamsLogicTreeNode;
+import org.opensha.sha.imr.logicTree.ScalarIMR_ParamsLogicTreeNode.AllTRTs;
 import org.opensha.sha.util.TectonicRegionType;
 
 import com.google.common.base.Preconditions;
@@ -15,7 +15,7 @@ import com.google.common.base.Preconditions;
 import org.opensha.nshmp.shaded.gmm.NshmpGroundMotions;
 
 @AffectsNone
-public enum PRVI25_GMM_GenericEpistemicModel implements ScalarIMR_ParamsLogicTreeNode {
+public enum PRVI25_GMM_GenericEpistemicModel implements AllTRTs {
 	EPI_LOW("Low", "Low", NshmpGroundMotions.EPI_LO, 0.185d),
 	EPI_OFF("Off", "Off", NshmpGroundMotions.EPI_OFF, 0.63d),
 	EPI_HIGH("High", "High", NshmpGroundMotions.EPI_HI, 0.185d),;

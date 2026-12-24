@@ -6,7 +6,7 @@ import org.opensha.sha.earthquake.faultSysSolution.FaultSystemRupSet;
 import org.opensha.sha.earthquake.faultSysSolution.FaultSystemSolution;
 import org.opensha.sha.imr.ScalarIMR;
 import org.opensha.sha.imr.attenRelImpl.ngaw2.NGAW2_WrapperFullParam.EpistemicOption;
-import org.opensha.sha.imr.logicTree.ScalarIMR_ParamsLogicTreeNode;
+import org.opensha.sha.imr.logicTree.ScalarIMR_ParamsLogicTreeNode.AllTRTs;
 
 import com.google.common.base.Preconditions;
 
@@ -21,7 +21,7 @@ import scratch.UCERF3.griddedSeismicity.AbstractGridSourceProvider;
 @DoesNotAffect(AbstractGridSourceProvider.ARCHIVE_MECH_WEIGHT_FILE_NAME)
 @DoesNotAffect(AbstractGridSourceProvider.ARCHIVE_SUB_SEIS_FILE_NAME)
 @DoesNotAffect(AbstractGridSourceProvider.ARCHIVE_UNASSOCIATED_FILE_NAME)
-public enum NGAW2_EpistemicLogicTreeNode implements ScalarIMR_ParamsLogicTreeNode {
+public enum NGAW2_EpistemicLogicTreeNode implements AllTRTs {
 	UPPER(EpistemicOption.UPPER, 0.185),
 	NONE(null, 0.630),
 	LOWER(EpistemicOption.LOWER, 0.185);
