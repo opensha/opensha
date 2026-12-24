@@ -94,7 +94,7 @@ public class JointRuptureExperimentalIMR extends NSHMP_GMM_Wrapper {
 	}
 	
 	public JointRuptureExperimentalIMR(NshmpGmm crustalGMM, NshmpGmm interfaceGMM) {
-		super(NAME, SHORT_NAME, false, null);
+		super(Options.minimal(NAME, SHORT_NAME));
 		this.crustalGMM = crustalGMM;
 		this.crustalInstanceMap = new EnumMap<>(NshmpImt.class);
 		this.interfaceGMM = interfaceGMM;

@@ -74,6 +74,7 @@ import org.opensha.sha.imr.attenRelImpl.ngaw2.NGAW2_Wrappers.CY_2014_Wrapper;
 import org.opensha.sha.imr.attenRelImpl.ngaw2.NGAW2_Wrappers.GK_2014_Wrapper;
 import org.opensha.sha.imr.attenRelImpl.ngaw2.NGAW2_Wrappers.Idriss_2014_Wrapper;
 import org.opensha.sha.imr.attenRelImpl.nshmp.NSHMP_GMM_Wrapper;
+import org.opensha.sha.imr.attenRelImpl.nshmp.NSHMP_GMM_Wrapper.Options;
 import org.opensha.sha.imr.mod.ModAttenuationRelationship;
 import org.opensha.sha.imr.mod.impl.stewartSiteSpecific.StewartAfshariGoulet2017NonergodicGMPE;
 
@@ -190,7 +191,7 @@ public enum AttenRelRef implements AttenRelSupplier {
 			PRODUCTION, StewartAfshariGoulet2017NonergodicGMPE::new),
 	
 	USGS_NSHM23_ACTIVE("USGS NSHM23 Active Crustal",
-			"NSHM23-Active", PRODUCTION, ignored -> {
+			"NSHM23-Active", PRODUCTION, listener -> {
 			WeightedList<NshmpGmm> fallback = WeightedList.evenlyWeighted(NshmpGmm.TOTAL_TREE_CONUS_ACTIVE_CRUST_2023);
 			List<String> featurePaths = List.of(
 					"/data/imr/nshm23_imr_regions/bay-area-alt-basin.geojson",
@@ -207,7 +208,7 @@ public enum AttenRelRef implements AttenRelSupplier {
 				}
 			}).toList();
 			return NSHMP_GMM_Wrapper.loadRegionalOverrides(fallback, overrideFeatures, Type.ACTIVE_CRUST,
-					"USGS NSHM23 Active Crustal", "NSHM23-Active", false, null);
+					Options.minimal("USGS NSHM23 Active Crustal", "NSHM23-Active").withWarningListener(listener));
 		}),
 
 	// the CPA versions take care of regionalization; they are the same as the non CPA version if zSed is ommitted
@@ -219,7 +220,7 @@ public enum AttenRelRef implements AttenRelSupplier {
 			"NSHM23-Stable-R2", PRODUCTION),
 
 	USGS_NSHM23_INTERFACE("USGS NSHM23 Interface",
-			"NSHM23-Interface", PRODUCTION, ignored -> {
+			"NSHM23-Interface", PRODUCTION, listener -> {
 			WeightedList<NshmpGmm> fallback = WeightedList.evenlyWeighted(NshmpGmm.TOTAL_TREE_CONUS_INTERFACE_2023);
 			List<String> featurePaths = List.of(
 					"/data/imr/nshm23_imr_regions/seattle-m9.geojson");
@@ -235,11 +236,11 @@ public enum AttenRelRef implements AttenRelSupplier {
 				}
 			}).toList();
 			return NSHMP_GMM_Wrapper.loadRegionalOverrides(fallback, overrideFeatures, Type.SUBDUCTION_INTERFACE,
-					"USGS NSHM23 Interface", "NSHM23-Interface", false, null);
+					Options.minimal("USGS NSHM23 Interface", "NSHM23-Interface").withWarningListener(listener));
 		}),
 
 	USGS_NSHM23_INTRASLAB("USGS NSHM23 Intraslab",
-			"NSHM23-Slab", PRODUCTION, ignored -> {
+			"NSHM23-Slab", PRODUCTION, listener -> {
 			WeightedList<NshmpGmm> fallback = WeightedList.evenlyWeighted(NshmpGmm.TOTAL_TREE_CONUS_INTRASLAB_2023);
 			List<String> featurePaths = List.of(
 					"/data/imr/nshm23_imr_regions/seattle-m9.geojson");
@@ -255,7 +256,7 @@ public enum AttenRelRef implements AttenRelSupplier {
 				}
 			}).toList();
 			return NSHMP_GMM_Wrapper.loadRegionalOverrides(fallback, overrideFeatures, Type.SUBDUCTION_SLAB,
-					"USGS NSHM23 Intraslab", "NSHM23-Slab", false, null);
+					Options.minimal("USGS NSHM23 Intraslab", "NSHM23-Slab").withWarningListener(listener));
 		}),
 	
 	USGS_PRVI_ACTIVE(NshmpGmm.TOTAL_TREE_PRVI_ACTIVE_CRUST_2025, "USGS PRVI25 Active Crustal",
@@ -273,14 +274,15 @@ public enum AttenRelRef implements AttenRelSupplier {
 	WRAPPED_BSSA_2014(NshmpGmm.BSSA_14_BASE, "NSHMP-Haz BSSA (2014) Base", "WrapedBSSA2014", DEVELOPMENT),
 	
 	WRAPPED_NGAW2_NoIDR("NSHMP-Haz NGA-W2 (2014) Base (excl. Idriss)",
-			"WrappedNGAW2-NoIdr", PRODUCTION, ignored -> {
+			"WrappedNGAW2-NoIdr", PRODUCTION, listener -> {
 			WeightedList<NshmpGmm> gmms = WeightedList.of(
-					new WeightedValue<>(NshmpGmm.ASK_14_BASE, 0.25),
-					new WeightedValue<>(NshmpGmm.BSSA_14_BASE, 0.25),
-					new WeightedValue<>(NshmpGmm.CB_14_BASE, 0.25),
-					new WeightedValue<>(NshmpGmm.CY_14_BASE, 0.25));
-			return new NSHMP_GMM_Wrapper.WeightedCombination(gmms,
-					"NSHMP-Haz NGA-W2 (2014) Base (excl. Idriss)", "WrappedNGAW2-NoIdr", false, null);
+					NshmpGmm.ASK_14_BASE, 0.25,
+					NshmpGmm.BSSA_14_BASE, 0.25,
+					NshmpGmm.CB_14_BASE, 0.25,
+					NshmpGmm.CY_14_BASE, 0.25);
+			Options options = Options.minimal("NSHMP-Haz NGA-W2 (2014) Base (excl. Idriss)", "WrappedNGAW2-NoIdr")
+					.withWarningListener(listener);
+			return new NSHMP_GMM_Wrapper.WeightedCombination(gmms, options);
 		}),
 	
 	AG_2020_GLOBAL_INTERFACE(NshmpGmm.AG_20_GLOBAL_INTERFACE, "AG (2020) Global Interface", "AG2020", DEVELOPMENT),
@@ -338,23 +340,25 @@ public enum AttenRelRef implements AttenRelSupplier {
 	TP_2005(TP2005_AttenRel.NAME, TP2005_AttenRel.SHORT_NAME, DEVELOPMENT, TP2005_AttenRel::new),
 	
 	USGS_NSHM27_TEMP_INTERFACE("USGS NSHM27 Interface (global, temporary)",
-			"NSHM27-Interface-Temp", DEVELOPMENT, ignored -> {
+			"NSHM27-Interface-Temp", DEVELOPMENT, listener -> {
 			WeightedList<NshmpGmm> gmms = WeightedList.of(
-					new WeightedValue<>(NshmpGmm.AG_20_GLOBAL_INTERFACE, 0.3333),
-					new WeightedValue<>(NshmpGmm.KBCG_20_GLOBAL_INTERFACE, 0.3333),
-					new WeightedValue<>(NshmpGmm.PSBAH_20_GLOBAL_INTERFACE, 0.3334));
-			return new NSHMP_GMM_Wrapper.WeightedCombination(gmms,
-					"USGS NSHM27 Interface (global, temporary)", "NSHM27-Interface-Temp", false, null);
+					NshmpGmm.AG_20_GLOBAL_INTERFACE, 0.3333,
+					NshmpGmm.KBCG_20_GLOBAL_INTERFACE, 0.3333,
+					NshmpGmm.PSBAH_20_GLOBAL_INTERFACE, 0.3334);
+			Options options = Options.minimal("USGS NSHM27 Interface (global, temporary)", "NSHM27-Interface-Temp")
+					.withWarningListener(listener);
+			return new NSHMP_GMM_Wrapper.WeightedCombination(gmms, options);
 		}),
 
 	USGS_NSHM27_TEMP_SLAB("USGS NSHM27 Intraslab (global, temporary)",
-			"NSHM27-Intraslab-Temp", DEVELOPMENT, ignored -> {
+			"NSHM27-Intraslab-Temp", DEVELOPMENT, listener -> {
 			WeightedList<NshmpGmm> gmms = WeightedList.of(
-					new WeightedValue<>(NshmpGmm.AG_20_GLOBAL_SLAB, 0.3333),
-					new WeightedValue<>(NshmpGmm.KBCG_20_GLOBAL_SLAB, 0.3333),
-					new WeightedValue<>(NshmpGmm.PSBAH_20_GLOBAL_SLAB, 0.3334));
-			return new NSHMP_GMM_Wrapper.WeightedCombination(gmms,
-					"USGS NSHM27 Intraslab (global, temporary)", "NSHM27-Intraslab-Temp", false, null);
+					NshmpGmm.AG_20_GLOBAL_SLAB, 0.3333,
+					NshmpGmm.KBCG_20_GLOBAL_SLAB, 0.3333,
+					NshmpGmm.PSBAH_20_GLOBAL_SLAB, 0.3334);
+			Options options = Options.minimal("USGS NSHM27 Intraslab (global, temporary)", "NSHM27-Intraslab-Temp")
+					.withWarningListener(listener);
+			return new NSHMP_GMM_Wrapper.WeightedCombination(gmms, options);
 		}),
 
 	// EXPERIMENTAL
@@ -412,7 +416,8 @@ public enum AttenRelRef implements AttenRelSupplier {
 	private AttenRelRef(NshmpGmm gmm, boolean parameterize, String name, String shortName,
 			DevStatus status) {
 		this(name, shortName, status,
-				ignored -> new NSHMP_GMM_Wrapper.Single(gmm, name, shortName, parameterize, null));
+				listener -> new NSHMP_GMM_Wrapper.Single(gmm,
+						new Options(name, shortName, parameterize, null, listener)));
 	}
 
 	@Override
