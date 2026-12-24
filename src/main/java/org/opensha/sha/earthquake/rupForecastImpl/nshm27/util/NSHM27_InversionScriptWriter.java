@@ -22,20 +22,15 @@ import org.opensha.sha.earthquake.faultSysSolution.util.FaultSysTools;
 import org.opensha.sha.earthquake.param.IncludeBackgroundOption;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.NSHM27_InvConfigFactory;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.NSHM27_LogicTree;
+import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.gmc.NSHM27_GMMs;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.util.NSHM27_RegionLoader.NSHM27_MapRegions;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.util.NSHM27_RegionLoader.NSHM27_SeismicityRegions;
-import org.opensha.sha.imr.AttenRelRef;
 import org.opensha.sha.util.TectonicRegionType;
 
 public class NSHM27_InversionScriptWriter {
 	
 	private static SamplingMethod SAMPLING_METHOD_DEFAULT = SamplingMethod.MONTE_CARLO;
 	private static double GRID_SPACING_DEFAULT = 0.1;
-	
-	public static AttenRelRef GMM_ACTIVE = AttenRelRef.USGS_NSHM27_TEMP_ACTIVE;
-	public static AttenRelRef GMM_INTERFACE = AttenRelRef.USGS_NSHM27_TEMP_INTERFACE;
-	public static AttenRelRef GMM_SLAB = AttenRelRef.USGS_NSHM27_TEMP_SLAB;
-	public static AttenRelRef GMM_VOLCANIC = GMM_ACTIVE;
 	
 	private static Options buildOptions() {
 		Options ops = new Options();
@@ -190,10 +185,10 @@ public class NSHM27_InversionScriptWriter {
 				.backgroundOption(IncludeBackgroundOption.INCLUDE)
 				.region(hazardRegion)
 				.sigmaTruncation(3d)
-				.gmpe(TectonicRegionType.ACTIVE_SHALLOW, GMM_ACTIVE)
-				.gmpe(TectonicRegionType.SUBDUCTION_INTERFACE, GMM_INTERFACE)
-				.gmpe(TectonicRegionType.SUBDUCTION_SLAB, GMM_SLAB)
-				.gmpe(TectonicRegionType.VOLCANIC, GMM_VOLCANIC)
+				.gmpe(TectonicRegionType.ACTIVE_SHALLOW, NSHM27_GMMs.ACTIVE_REF)
+				.gmpe(TectonicRegionType.SUBDUCTION_INTERFACE, NSHM27_GMMs.INTERFACE_REF)
+				.gmpe(TectonicRegionType.SUBDUCTION_SLAB, NSHM27_GMMs.SLAB_REF)
+				.gmpe(TectonicRegionType.VOLCANIC, NSHM27_GMMs.VOLCANIC_REF)
 				.sites(hazardSites)
 				// now allow cmd overrides
 				.forCMD(cmd)

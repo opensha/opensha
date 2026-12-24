@@ -237,11 +237,11 @@ public class NSHM27_GMC_HazardScriptWriter {
 
 		@Override
 		public Map<TectonicRegionType, AttenRelSupplier> getSuppliers() {
-			AttenRelRef crustal = AttenRelRef.USGS_NSHM27_TEMP_ACTIVE;
+			AttenRelRef crustal = AttenRelRef.USGS_NSHM27_ACTIVE;
 			return Map.of(TectonicRegionType.ACTIVE_SHALLOW, crustal,
 					TectonicRegionType.VOLCANIC, crustal,
-					TectonicRegionType.SUBDUCTION_INTERFACE, AttenRelRef.USGS_NSHM27_TEMP_INTERFACE,
-					TectonicRegionType.SUBDUCTION_SLAB, AttenRelRef.USGS_NSHM27_TEMP_SLAB);
+					TectonicRegionType.SUBDUCTION_INTERFACE, AttenRelRef.USGS_NSHM27_INTERFACE,
+					TectonicRegionType.SUBDUCTION_SLAB, AttenRelRef.USGS_NSHM27_SLAB);
 		}
 
 		@Override
