@@ -32,6 +32,8 @@ import org.opensha.sha.earthquake.nshmp.seismicity.SeismicityRateFileLoader.Pure
 import org.opensha.sha.earthquake.rupForecastImpl.nshm23.logicTree.NSHM23_ScalingRelationships;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm23.logicTree.NSHM23_SegmentationModels;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm23.logicTree.SectionSupraSeisBValues;
+import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.gmc.NSHM27_GMM_EpistemicModels;
+import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.gmc.NSHM27_GMMs;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.util.NSHM27_RegionLoader;
 import org.opensha.sha.earthquake.rupForecastImpl.nshm27.util.NSHM27_RegionLoader.NSHM27_SeismicityRegions;
 import org.opensha.sha.earthquake.rupForecastImpl.prvi25.logicTree.PRVI25_SubductionScalingRelationships;
@@ -460,6 +462,47 @@ public class NSHM27_LogicTree {
 		}
 		LogicTree<LogicTreeNode> combTree = LogicTree.fromExisting(levels, branches);
 		return combTree;
+	}
+	
+	/*
+	 * GMC branch levels
+	 */
+	public static LogicTreeLevel<NSHM27_GMMs.Crustal> CRUSTAL_GMM =
+			LogicTreeLevel.forEnum(NSHM27_GMMs.Crustal.class, "Crustal GMM", "CrustalGMM");
+	public static LogicTreeLevel<NSHM27_GMM_EpistemicModels.Crustal> CRUSTAL_GMM_EPISTEMIC =
+			LogicTreeLevel.forEnum(NSHM27_GMM_EpistemicModels.Crustal.class, "Crustal GMM Epistemic Model", "CrustalEpi");
+	public static LogicTreeLevel<NSHM27_GMMs.Interface> INTERFACE_GMM =
+			LogicTreeLevel.forEnum(NSHM27_GMMs.Interface.class, "Interface GMM", "InterfaceGMM");
+	public static LogicTreeLevel<NSHM27_GMM_EpistemicModels.Interface> INTERFACE_GMM_EPISTEMIC =
+			LogicTreeLevel.forEnum(NSHM27_GMM_EpistemicModels.Interface.class, "Interface GMM Epistemic Model", "InterfaceEpi");
+	public static LogicTreeLevel<NSHM27_GMMs.Intraslab> INTRASLAB_GMM =
+			LogicTreeLevel.forEnum(NSHM27_GMMs.Intraslab.class, "Intraslab GMM", "IntraslabGMM");
+	public static LogicTreeLevel<NSHM27_GMM_EpistemicModels.Intraslab> INTRASLAB_GMM_EPISTEMIC =
+			LogicTreeLevel.forEnum(NSHM27_GMM_EpistemicModels.Intraslab.class, "Intraslab GMM Epistemic Model", "IntraslabEpi");
+
+	public static List<LogicTreeLevel<? extends LogicTreeNode>> buildGMCLevels() {
+		return buildGMCLevels(null);
+	}
+
+	public static List<LogicTreeLevel<? extends LogicTreeNode>> buildGMCLevels(TectonicRegionType trt) {
+		List<LogicTreeLevel<? extends LogicTreeNode>> levels = new ArrayList<>();
+		
+		if (trt == null || trt == TectonicRegionType.ACTIVE_SHALLOW || trt == TectonicRegionType.VOLCANIC) {
+			levels.add(CRUSTAL_GMM);
+			levels.add(CRUSTAL_GMM_EPISTEMIC);
+		}
+		
+		if (trt == null || trt == TectonicRegionType.SUBDUCTION_INTERFACE) {
+			levels.add(INTERFACE_GMM);
+			levels.add(INTERFACE_GMM_EPISTEMIC);
+		}
+		
+		if (trt == null || trt == TectonicRegionType.SUBDUCTION_SLAB) {
+			levels.add(INTRASLAB_GMM);
+			levels.add(INTRASLAB_GMM_EPISTEMIC);
+		}
+		
+		return levels;
 	}
 	
 	public static void main(String[] args) throws IOException {

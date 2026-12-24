@@ -6,7 +6,6 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import java.util.zip.ZipFile;
 
 import org.apache.commons.cli.CommandLine;
@@ -17,7 +16,6 @@ import org.opensha.commons.data.sampling.PointSet;
 import org.opensha.commons.data.sampling.SamplingDimension;
 import org.opensha.commons.geo.GriddedRegion;
 import org.opensha.commons.geo.json.Feature;
-import org.opensha.commons.logicTree.AffectsNone;
 import org.opensha.commons.logicTree.LogicTree;
 import org.opensha.commons.logicTree.LogicTreeBranch;
 import org.opensha.commons.logicTree.LogicTreeLevel;
@@ -32,9 +30,8 @@ import org.opensha.sha.earthquake.faultSysSolution.mpj.MPJ_LogicTreeHazardScript
 import org.opensha.sha.earthquake.faultSysSolution.mpj.RunConfig;
 import org.opensha.sha.earthquake.faultSysSolution.util.FaultSysTools;
 import org.opensha.sha.earthquake.param.IncludeBackgroundOption;
-import org.opensha.sha.imr.AttenRelRef;
-import org.opensha.sha.imr.AttenRelSupplier;
-import org.opensha.sha.imr.logicTree.ScalarIMRsLogicTreeNode;
+import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.NSHM27_LogicTree;
+import org.opensha.sha.earthquake.rupForecastImpl.nshm27.logicTree.gmc.NSHM27_GMMs;
 import org.opensha.sha.util.TectonicRegionType;
 
 import com.google.common.base.Preconditions;
@@ -96,7 +93,8 @@ public class NSHM27_GMC_HazardScriptWriter {
 				"Use --job-time-hours or --hazard-minutes-per-branch for hazard-only jobs");
 
 		LogicTree<?> erf = LogicTree.read(new File(sourceDir, "logic_tree.json"));
-		LogicTreePointSetMapper<LogicTreeNode> mapper = new LogicTreePointSetMapper<>(buildGMCLevels());
+		LogicTreePointSetMapper<LogicTreeNode> mapper =
+				new LogicTreePointSetMapper<>(NSHM27_LogicTree.buildGMCLevels());
 		int[] columns = reservedColumns(erf, mapper.dimensions());
 		PointSet gmcPoints = mapper.decorate(new DimensionSubsetPointSet(erf.getSamplingPointSet(), columns));
 		LogicTree<LogicTreeNode> gmc = mapper.map(gmcPoints);
@@ -106,12 +104,14 @@ public class NSHM27_GMC_HazardScriptWriter {
 			// Several sampled rows can select the same categorical combination.
 			gmc.getBranch(i).setCustomFileName("gmc_" + i);
 		System.out.println("Mapped " + gmc.size() + " GMC rows from stored columns " + Arrays.toString(columns));
-		System.err.println("GMC stub: the placeholder level uses the temporary NSHM27 GMMs for every row.");
 
+		// These references supply command-line parameter overrides for the GMMs selected by each branch.
 		HazardConfig.Builder hazardBuilder = HazardConfig.builder().backgroundOption(IncludeBackgroundOption.INCLUDE)
-				.sigmaTruncation(3d);
-		for (var entry : PlaceholderGMC.TEMPORARY.getSuppliers().entrySet())
-			hazardBuilder.gmpe(entry.getKey(), (AttenRelRef)entry.getValue());
+				.sigmaTruncation(3d)
+				.gmpe(TectonicRegionType.ACTIVE_SHALLOW, NSHM27_GMMs.ACTIVE_REF)
+				.gmpe(TectonicRegionType.VOLCANIC, NSHM27_GMMs.VOLCANIC_REF)
+				.gmpe(TectonicRegionType.SUBDUCTION_INTERFACE, NSHM27_GMMs.INTERFACE_REF)
+				.gmpe(TectonicRegionType.SUBDUCTION_SLAB, NSHM27_GMMs.SLAB_REF);
 		File regionFile = new File(sourceDir, "gridded_region.geojson");
 		if (regionFile.isFile() && !cmd.hasOption("hazard-gridded-region") && !cmd.hasOption("hazard-grid-spacing"))
 			hazardBuilder.region(GriddedRegion.fromFeature(Feature.read(regionFile)));
@@ -226,47 +226,4 @@ public class NSHM27_GMC_HazardScriptWriter {
 		}
 	}
 
-	private static List<LogicTreeLevel<? extends LogicTreeNode>> buildGMCLevels() {
-		// TODO Replace with the NSHM27 GMC levels. Each crustal GMM choice should supply both TRT entries.
-		return List.of(LogicTreeLevel.forEnum(PlaceholderGMC.class, "Temporary NSHM27 GMC", "TempGMC"));
-	}
-
-	@AffectsNone
-	public enum PlaceholderGMC implements ScalarIMRsLogicTreeNode {
-		TEMPORARY;
-
-		@Override
-		public Map<TectonicRegionType, AttenRelSupplier> getSuppliers() {
-			AttenRelRef crustal = AttenRelRef.USGS_NSHM27_ACTIVE;
-			return Map.of(TectonicRegionType.ACTIVE_SHALLOW, crustal,
-					TectonicRegionType.VOLCANIC, crustal,
-					TectonicRegionType.SUBDUCTION_INTERFACE, AttenRelRef.USGS_NSHM27_INTERFACE,
-					TectonicRegionType.SUBDUCTION_SLAB, AttenRelRef.USGS_NSHM27_SLAB);
-		}
-
-		@Override
-		public AttenRelSupplier getSupplier(TectonicRegionType trt) {
-			return getSuppliers().get(trt);
-		}
-
-		@Override
-		public String getName() {
-			return "Temporary NSHM27 GMMs";
-		}
-
-		@Override
-		public String getShortName() {
-			return "TempGMC";
-		}
-
-		@Override
-		public String getFilePrefix() {
-			return "TempGMC";
-		}
-
-		@Override
-		public double getNodeWeight(LogicTreeBranch<?> fullBranch) {
-			return 1d;
-		}
-	}
 }
