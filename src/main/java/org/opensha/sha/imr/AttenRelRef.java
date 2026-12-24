@@ -361,19 +361,19 @@ public enum AttenRelRef implements AttenRelSupplier {
 	TP_2005(TP2005_AttenRel.NAME, TP2005_AttenRel.SHORT_NAME, DEVELOPMENT, TP2005_AttenRel::new),
 	
 	// Look up the models at instance creation because NSHM27_GMMs also refers to these constants.
-	USGS_NSHM27_ACTIVE("USGS NSHM27 Active (global, temporary)", "NSHM27-Active-Temp", DEVELOPMENT,
+	USGS_NSHM27_ACTIVE("USGS NSHM27 Active Crustal", "NSHM27-Active", DEVELOPMENT,
 			listener -> new NSHMP_GMM_Wrapper.Single(NSHM27_GMMs.ACTIVE_GMM,
-					Options.minimal("USGS NSHM27 Active (global, temporary)", "NSHM27-Active-Temp")
+					Options.minimal("USGS NSHM27 Active (global)", "NSHM27-Active")
 							.withWarningListener(listener))),
 
-	USGS_NSHM27_INTERFACE("USGS NSHM27 Interface (global, temporary)", "NSHM27-Interface-Temp", DEVELOPMENT,
+	USGS_NSHM27_INTERFACE("USGS NSHM27 Interface", "NSHM27-Interface", DEVELOPMENT,
 			listener -> new NSHMP_GMM_Wrapper.Single(NSHM27_GMMs.INTERFACE_GMM,
-					Options.minimal("USGS NSHM27 Interface (global, temporary)", "NSHM27-Interface-Temp")
+					Options.minimal("USGS NSHM27 Interface (global)", "NSHM27-Interface")
 							.withWarningListener(listener))),
 
-	USGS_NSHM27_SLAB("USGS NSHM27 Intraslab (global, temporary)", "NSHM27-Intraslab-Temp", DEVELOPMENT,
+	USGS_NSHM27_SLAB("USGS NSHM27 Intraslab", "NSHM27-Intraslab", DEVELOPMENT,
 			listener -> new NSHMP_GMM_Wrapper.Single(NSHM27_GMMs.SLAB_GMM,
-					Options.minimal("USGS NSHM27 Intraslab (global, temporary)", "NSHM27-Intraslab-Temp")
+					Options.minimal("USGS NSHM27 Intraslab (global)", "NSHM27-Intraslab")
 							.withWarningListener(listener))),
 
 	// EXPERIMENTAL

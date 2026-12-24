@@ -18,7 +18,7 @@ public class NSHM27_GMMs {
 	public static AttenRelRef SLAB_REF = AttenRelRef.USGS_NSHM27_SLAB;
 	public static AttenRelRef VOLCANIC_REF = ACTIVE_REF;
 
-	// TODO
+	// TODO: update to the actual GMMs
 	public static NshmpGmm ACTIVE_GMM = NshmpGmm.PRVI_2025_ACTIVE_CRUST_SIGMA_NGA;
 	public static NshmpGmm INTERFACE_GMM = NshmpGmm.PRVI_2025_INTERFACE_SIGMA_NGA;
 	public static NshmpGmm SLAB_GMM = NshmpGmm.PRVI_2025_INTRASLAB_SIGMA_NGA;
