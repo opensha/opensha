@@ -18,12 +18,12 @@ public class NGAWest_2014_Averaged_AttenRel extends MultiIMR_Averaged_AttenRel {
 	private static List<ErgodicIMR> buildIMRs(ParameterChangeWarningListener listener,
 			boolean idriss) {
 		List<ErgodicIMR> imrs = new ArrayList<>(idriss ? 5 : 4);
-		imrs.add(AttenRelRef.ASK_2014.instance(listener));
-		imrs.add(AttenRelRef.BSSA_2014.instance(listener));
-		imrs.add(AttenRelRef.CB_2014.instance(listener));
-		imrs.add(AttenRelRef.CY_2014.instance(listener));
+		imrs.add(AttenRelRef.ASK_2014.ergodicInstance(listener));
+		imrs.add(AttenRelRef.BSSA_2014.ergodicInstance(listener));
+		imrs.add(AttenRelRef.CB_2014.ergodicInstance(listener));
+		imrs.add(AttenRelRef.CY_2014.ergodicInstance(listener));
 		if (idriss)
-			imrs.add(AttenRelRef.IDRISS_2014.instance(listener));
+			imrs.add(AttenRelRef.IDRISS_2014.ergodicInstance(listener));
 		for (ScalarIMR imr : imrs) {
 			imr.setParamDefaults();
 		}

@@ -32,6 +32,7 @@ import org.opensha.sha.faultSurface.StirlingGriddedSurface;
 import org.opensha.sha.imr.AbstractIMR;
 import org.opensha.sha.imr.AttenRelRef;
 import org.opensha.sha.imr.ScalarIMR;
+import org.opensha.sha.imr.attenRelImpl.nshmp.NSHMP_GMM_Wrapper;
 import org.opensha.sha.imr.mod.ModAttenuationRelationship;
 import org.opensha.sha.imr.param.EqkRuptureParams.DipParam;
 import org.opensha.sha.imr.param.EqkRuptureParams.MagParam;
@@ -94,8 +95,9 @@ public class GeneralIMR_ParameterTests {
 		ArrayList<AttenRelRef[]> ret = new ArrayList<AttenRelRef[]>();
 
 		for (AttenRelRef ref : refs) {
-			if (ref.getAttenRelClass() == null || ModAttenuationRelationship.class.isAssignableFrom(ref.getAttenRelClass()))
-				// these tests are not applicable to ModAttenuationRelationship
+			ScalarIMR imr = ref.instance(null);
+			// Preserve the existing coverage of legacy IMRs.
+			if (imr instanceof NSHMP_GMM_Wrapper || imr instanceof ModAttenuationRelationship)
 				continue;
 			AttenRelRef[] theRef = { ref };
 			ret.add(theRef);

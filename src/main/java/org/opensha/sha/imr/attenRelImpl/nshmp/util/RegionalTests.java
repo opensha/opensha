@@ -16,6 +16,7 @@ import org.opensha.nshmp.shaded.tree.NshmpLogicTree;
 import org.opensha.sha.earthquake.EqkRupture;
 import org.opensha.sha.faultSurface.PointSurface;
 import org.opensha.sha.imr.attenRelImpl.nshmp.NSHMP_GMM_Wrapper;
+import org.opensha.sha.imr.attenRelImpl.nshmp.NSHMP_GMM_Wrapper.Options;
 import org.opensha.sha.imr.attenRelImpl.nshmp.NSHMP_GMM_Wrapper.RegionalCombination;
 import org.opensha.sha.imr.param.IntensityMeasureParams.PGA_Param;
 
@@ -43,7 +44,8 @@ class RegionalTests {
 				Feature.read(new File(inputDir, "seattle-m9.geojson")));
 		testLocs.add(new Location(47.60292680381297, -122.33014591064673));
 		
-		RegionalCombination gmm = NSHMP_GMM_Wrapper.loadRegionalOverrides(fallback, overrideFeatures, type, "Test", "Test", false, null);
+		RegionalCombination gmm = NSHMP_GMM_Wrapper.loadRegionalOverrides(fallback, overrideFeatures, type,
+				Options.minimal("Test", "Test"));
 		gmm.setParamDefaults();
 		gmm.setIntensityMeasure(PGA_Param.NAME);
 		

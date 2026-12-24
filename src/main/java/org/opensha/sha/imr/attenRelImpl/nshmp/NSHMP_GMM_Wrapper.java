@@ -1,6 +1,5 @@
 package org.opensha.sha.imr.attenRelImpl.nshmp;
 
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -24,10 +23,12 @@ import org.opensha.commons.geo.Region;
 import org.opensha.commons.geo.json.Feature;
 import org.opensha.commons.geo.json.FeatureProperties;
 import org.opensha.commons.param.Parameter;
+import org.opensha.commons.param.WarningParameter;
 import org.opensha.commons.param.constraint.impl.DoubleConstraint;
 import org.opensha.commons.param.constraint.impl.DoubleDiscreteConstraint;
 import org.opensha.commons.param.event.ParameterChangeEvent;
 import org.opensha.commons.param.event.ParameterChangeListener;
+import org.opensha.commons.param.event.ParameterChangeWarningListener;
 import org.opensha.sha.earthquake.DistCachedERFWrapper.DistCacheWrapperRupture;
 import org.opensha.sha.earthquake.EqkRupture;
 import org.opensha.sha.faultSurface.RuptureSurface;
@@ -93,12 +94,12 @@ public abstract class NSHMP_GMM_Wrapper extends AttenuationRelationship implemen
 	
 	// inputs
 //	private NshmpGmm gmm;
-	private String name;
-	private String shortName;
+	private final String name;
+	private final String shortName;
 	private ImmutableList<Field> fieldsUsedList;
 	private EnumSet<Field> fields;
 	private final boolean parameterize;
-	private Component component;
+	private final Component component;
 	
 	private GroundMotionLogicTreeFilter treeFilter;
 	
@@ -124,13 +125,41 @@ public abstract class NSHMP_GMM_Wrapper extends AttenuationRelationship implemen
 	
 	private GaussianExceedProbCalculator exceedCalc;
 	
-	protected NSHMP_GMM_Wrapper(String name, String shortName, boolean parameterize, Component component) {
-		this.name = name;
-		this.shortName = shortName;
-		this.component = component;
-		this.parameterize = parameterize;
+	/**
+	 * Construction settings shared by the NSHMP wrappers. The component and IM warning listener are optional.
+	 */
+	public record Options(String name, String shortName, boolean parameterize, Component component,
+			ParameterChangeWarningListener warningListener) {
+
+		public Options(String name, String shortName, boolean parameterize) {
+			this(name, shortName, parameterize, null, null);
+		}
+
+		public static Options parameterized(String name, String shortName) {
+			return new Options(name, shortName, true);
+		}
+
+		public static Options minimal(String name, String shortName) {
+			return new Options(name, shortName, false);
+		}
+
+		public static Options forGmm(NshmpGmm gmm, boolean parameterize) {
+			return new Options(gmm.toString(), gmm.name(), parameterize);
+		}
+
+		public Options withWarningListener(ParameterChangeWarningListener listener) {
+			return new Options(name, shortName, parameterize, component, listener);
+		}
 	}
-	
+
+	protected NSHMP_GMM_Wrapper(Options options) {
+		this.name = options.name();
+		this.shortName = options.shortName();
+		this.component = options.component();
+		this.parameterize = options.parameterize();
+		this.listener = options.warningListener();
+	}
+
 	protected void init() {
 		this.fieldsUsedList = initFieldsUsed();
 		this.fields = EnumSet.copyOf(fieldsUsedList);
@@ -147,33 +176,21 @@ public abstract class NSHMP_GMM_Wrapper extends AttenuationRelationship implemen
 	
 	public static class Single extends NSHMP_GMM_Wrapper {
 		
-		private NshmpGmm gmm;
-		private EnumMap<NshmpImt, NshmpGroundMotionModel> instanceMap;
+		private final NshmpGmm gmm;
+		private final EnumMap<NshmpImt, NshmpGroundMotionModel> instanceMap;
 		
 		public Single(NshmpGmm gmm) {
-			this(gmm, gmm.name());
+			this(gmm, true);
 		}
 		
 		public Single(NshmpGmm gmm, boolean parameterize) {
-			this(gmm, gmm.name(), parameterize);
+			this(gmm, Options.forGmm(gmm, parameterize));
 		}
-		
-		public Single(NshmpGmm gmm, String shortName) {
-			this(gmm, shortName, true);
-		}
-		
-		public Single(NshmpGmm gmm, String shortName, boolean parameterize) {
-			this(gmm, shortName, parameterize, null);
-		}
-		
-		public Single(NshmpGmm gmm, String shortName, boolean parameterize, Component component) {
-			this(gmm, gmm.toString(), shortName, parameterize, component);
-		}
-		
-		public Single(NshmpGmm gmm, String name, String shortName, boolean parameterize, Component component) {
-			super(name, shortName, parameterize, component);
-			Preconditions.checkNotNull(gmm, "NshmpGmm must be supplied; use InputCacheGen if you don't have a NshmpGmm");
-			this.gmm = gmm;
+
+		public Single(NshmpGmm gmm, Options options) {
+			super(options);
+			this.gmm = Preconditions.checkNotNull(gmm,
+					"NshmpGmm must be supplied; use InputCacheGen if you don't have a NshmpGmm");
 			instanceMap = new EnumMap<>(NshmpImt.class);
 			init();
 		}
@@ -245,7 +262,7 @@ public abstract class NSHMP_GMM_Wrapper extends AttenuationRelationship implemen
 	public static class InputCacheGen extends NSHMP_GMM_Wrapper {
 		
 		public InputCacheGen() {
-			super("Cache-generator", "CacheGen", false, null);
+			super(Options.minimal("Cache-generator", "CacheGen"));
 			init();
 		}
 		
@@ -282,44 +299,14 @@ public abstract class NSHMP_GMM_Wrapper extends AttenuationRelationship implemen
 	
 	public static class WeightedCombination extends AbstractCombination {
 		
-		private WeightedList<NshmpGmm> gmmsList;
-		
-		public WeightedCombination(Map<NshmpGmm, Double> gmms, String name, String shortName) {
-			this(gmmMapToList(gmms), name, shortName);
+		private final WeightedList<NshmpGmm> gmmsList;
+
+		public WeightedCombination(WeightedList<NshmpGmm> gmmsList, Options options) {
+			super(gmmSet(gmmsList), options);
+			this.gmmsList = normalizedWeights(gmmsList);
+			init();
 		}
-		
-		public WeightedCombination(WeightedList<NshmpGmm> gmmsList, String name, String shortName) {
-			this(gmmsList, name, shortName, true);
-		}
-		
-		public WeightedCombination(Map<NshmpGmm, Double> gmms, String name, String shortName, boolean parameterize) {
-			this(gmmMapToList(gmms), name, shortName, parameterize, null);
-		}
-		
-		public WeightedCombination(WeightedList<NshmpGmm> gmmsList, String name, String shortName, boolean parameterize) {
-			this(gmmsList, name, shortName, parameterize, null);
-		}
-		
-		public WeightedCombination(Map<NshmpGmm, Double> gmms, String name, String shortName, boolean parameterize, Component component) {
-			this(gmmMapToList(gmms), name, shortName, parameterize, component);
-		}
-		
-		public WeightedCombination(WeightedList<NshmpGmm> gmmsList, String name, String shortName, boolean parameterize, Component component) {
-			super(gmmSet(gmmsList), name, shortName, parameterize, component);
-			if (!gmmsList.isNormalized())
-				gmmsList.normalize();
-			if (!(gmmsList instanceof WeightedList.Unmodifiable<?>))
-				gmmsList = new WeightedList.Unmodifiable<>(gmmsList);
-			this.gmmsList = gmmsList;
-		}
-		
-		private static WeightedList<NshmpGmm> gmmMapToList(Map<NshmpGmm, Double> map) {
-			WeightedList<NshmpGmm> list = new WeightedList<>(map.size());
-			for (NshmpGmm gmm : map.keySet())
-				list.add(gmm, map.get(gmm));
-			return list;
-		}
-		
+
 		private static EnumSet<NshmpGmm> gmmSet(WeightedList<NshmpGmm> gmms) {
 			EnumSet<NshmpGmm> gmmsSet = EnumSet.noneOf(NshmpGmm.class);
 			for (int i=0; i<gmms.size(); i++)
@@ -335,8 +322,24 @@ public abstract class NSHMP_GMM_Wrapper extends AttenuationRelationship implemen
 		
 	}
 	
+	private static WeightedList<NshmpGmm> normalizedWeights(WeightedList<NshmpGmm> weights) {
+		if (!weights.isNormalized())
+			weights.normalize();
+		if (weights instanceof WeightedList.Unmodifiable<?>)
+			return weights;
+		return new WeightedList.Unmodifiable<>(weights);
+	}
+
+	@Deprecated
 	public static RegionalCombination loadRegionalOverrides(WeightedList<NshmpGmm> fallback,
-			List<Feature> overrideFeatures, Type type, String name, String shortName, boolean parameterize, Component component) {
+			List<Feature> overrideFeatures, Type type, String name, String shortName,
+			boolean parameterize, Component component) {
+		return loadRegionalOverrides(fallback, overrideFeatures, type,
+				new Options(name, shortName, parameterize, component, null));
+	}
+
+	public static RegionalCombination loadRegionalOverrides(WeightedList<NshmpGmm> fallback,
+			List<Feature> overrideFeatures, Type type, Options options) {
 		Preconditions.checkNotNull(type, "Type cannot be null");
 		Map<Region, WeightedList<NshmpGmm>> regional = new LinkedHashMap<>();
 		for (Feature feature : overrideFeatures) {
@@ -378,47 +381,27 @@ public abstract class NSHMP_GMM_Wrapper extends AttenuationRelationship implemen
 //			System.out.println("Loaded GMMs for region "+regional.size()+". ("+props.getString("name")+"):\n"+gmms);
 			regional.put(region, gmms);
 		}
-		return new RegionalCombination(fallback, regional, name, shortName, parameterize, component);
+		return new RegionalCombination(fallback, regional, options);
 	}
 	
 	public static class RegionalCombination extends AbstractCombination {
 		
-		private WeightedList<NshmpGmm> fallback;
-		private Map<Region, WeightedList<NshmpGmm>> regional;
+		private final WeightedList<NshmpGmm> fallback;
+		private final Map<Region, WeightedList<NshmpGmm>> regional;
 		
 		private WeightedList<NshmpGmm> current;
-		
+
 		public RegionalCombination(WeightedList<NshmpGmm> fallback, Map<Region, WeightedList<NshmpGmm>> regional,
-				String name, String shortName) {
-			this(fallback, regional, name, shortName, true);
+				Options options) {
+			super(gmmSet(fallback, regional), options);
+			this.fallback = normalizedWeights(fallback);
+			// Preserve insertion order because the first matching region wins.
+			this.regional = new LinkedHashMap<>(regional.size());
+			for (Map.Entry<Region, WeightedList<NshmpGmm>> entry : regional.entrySet())
+				this.regional.put(entry.getKey(), normalizedWeights(entry.getValue()));
+			init();
 		}
-		
-		public RegionalCombination(WeightedList<NshmpGmm> fallback, Map<Region, WeightedList<NshmpGmm>> regional,
-				String name, String shortName, boolean parameterize) {
-			this(fallback, regional, name, shortName, parameterize, null);
-		}
-		
-		public RegionalCombination(WeightedList<NshmpGmm> fallback, Map<Region, WeightedList<NshmpGmm>> regional,
-				String name, String shortName, boolean parameterize, Component component) {
-			super(gmmSet(fallback, regional), name, shortName, parameterize, component);
-			if (!fallback.isNormalized())
-				fallback.normalize();
-			if (!(fallback instanceof WeightedList.Unmodifiable<?>))
-				fallback = new WeightedList.Unmodifiable<>(fallback);
-			// linked hash map preserves iteration order (important for the case of overlaps)
-			Map<Region, WeightedList<NshmpGmm>> myRegional = new LinkedHashMap<>(regional.size());
-			for (Region region : regional.keySet()) {
-				WeightedList<NshmpGmm> gmms = regional.get(region);
-				if (!gmms.isNormalized())
-					gmms.normalize();
-				if (!(gmms instanceof WeightedList.Unmodifiable<?>))
-					gmms = new WeightedList.Unmodifiable<>(gmms);
-				myRegional.put(region, gmms);
-			}
-			this.fallback = fallback;
-			this.regional = myRegional;
-		}
-		
+
 		private static EnumSet<NshmpGmm> gmmSet(WeightedList<NshmpGmm> fallback, Map<Region, WeightedList<NshmpGmm>> regional) {
 			EnumSet<NshmpGmm> gmmsSet = EnumSet.noneOf(NshmpGmm.class);
 			for (int i=0; i<fallback.size(); i++)
@@ -476,19 +459,18 @@ public abstract class NSHMP_GMM_Wrapper extends AttenuationRelationship implemen
 	
 	private static abstract class AbstractCombination extends NSHMP_GMM_Wrapper {
 		
-		private EnumSet<NshmpGmm> gmmsSet;
-		private EnumMap<NshmpGmm, EnumMap<NshmpImt, NshmpGroundMotionModel>> instanceMaps;
+		private final EnumSet<NshmpGmm> gmmsSet;
+		private final EnumMap<NshmpGmm, EnumMap<NshmpImt, NshmpGroundMotionModel>> instanceMaps;
 		private Constraints constraints;
 		
-		public AbstractCombination(Collection<NshmpGmm> gmms, String name, String shortName, boolean parameterize, Component component) {
-			super(name, shortName, parameterize, component);
+		AbstractCombination(Collection<NshmpGmm> gmms, Options options) {
+			super(options);
 			Preconditions.checkState(gmms != null && !gmms.isEmpty(),
 					"Gmms must be supplied; use InputCacheGen if you don't have any Gmms");
 			this.gmmsSet = EnumSet.copyOf(gmms);
 			instanceMaps = new EnumMap<>(NshmpGmm.class);
 			for (NshmpGmm gmm : this.gmmsSet)
 				instanceMaps.put(gmm, new EnumMap<>(NshmpImt.class));
-			init();
 		}
 
 		@Override
@@ -892,7 +874,6 @@ public abstract class NSHMP_GMM_Wrapper extends AttenuationRelationship implemen
 			saDampingParam.addParameterChangeListener(this);
 			saParam = new SA_Param(saPeriodParam, saDampingParam);
 			saParam.setNonEditable();
-			saParam.addParameterChangeWarningListener(listener);
 			supportedIMParams.addParameter(saParam);
 		}
 
@@ -900,7 +881,6 @@ public abstract class NSHMP_GMM_Wrapper extends AttenuationRelationship implemen
 			//  Create PGA Parameter (pgaParam):
 			pgaParam = new PGA_Param();
 			pgaParam.setNonEditable();
-			pgaParam.addParameterChangeWarningListener(listener);
 			supportedIMParams.addParameter(pgaParam);
 			
 			if (defaultIMT == null)
@@ -911,7 +891,6 @@ public abstract class NSHMP_GMM_Wrapper extends AttenuationRelationship implemen
 			//  Create PGV Parameter (pgvParam):
 			pgvParam = new PGV_Param();
 			pgvParam.setNonEditable();
-			pgvParam.addParameterChangeWarningListener(listener);
 			supportedIMParams.addParameter(pgvParam);
 			
 			if (defaultIMT == null)
@@ -922,7 +901,6 @@ public abstract class NSHMP_GMM_Wrapper extends AttenuationRelationship implemen
 			//  Create PGD Parameter (pgdParam):
 			pgdParam = new PGD_Param();
 			pgdParam.setNonEditable();
-			pgdParam.addParameterChangeWarningListener(listener);
 			supportedIMParams.addParameter(pgdParam);
 			
 			if (defaultIMT == null)
@@ -930,6 +908,12 @@ public abstract class NSHMP_GMM_Wrapper extends AttenuationRelationship implemen
 		}
 		
 		Preconditions.checkNotNull(defaultIMT, "No supported IMTs found for %s", getName());
+		if (listener != null) {
+			for (Parameter<?> param : supportedIMParams) {
+				if (param instanceof WarningParameter<?> warningParam)
+					warningParam.addParameterChangeWarningListener(listener);
+			}
+		}
 	}
 
 	@Override

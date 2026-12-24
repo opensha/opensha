@@ -3,7 +3,6 @@ package org.opensha.sha.imr.attenRelImpl.ngaw2;
 import static org.junit.Assert.*;
 import static org.opensha.commons.geo.GeoTools.TO_RAD;
 
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Random;
@@ -26,7 +25,6 @@ import org.opensha.sha.earthquake.ProbEqkSource;
 import org.opensha.sha.earthquake.rupForecastImpl.Frankel96.Frankel96_AdjustableEqkRupForecast;
 import org.opensha.sha.faultSurface.RuptureSurface;
 import org.opensha.sha.imr.AttenRelRef;
-import org.opensha.sha.imr.AttenuationRelationship;
 import org.opensha.sha.imr.attenRelImpl.ngaw2.IMT;
 import org.opensha.sha.imr.attenRelImpl.ngaw2.NGAW2_GMM;
 import org.opensha.sha.imr.attenRelImpl.ngaw2.ScalarGroundMotion;
@@ -46,8 +44,8 @@ import com.google.common.collect.Lists;
 @RunWith(Parameterized.class)
 public class NGAW2_WrapperTest {
 	
-	private AttenuationRelationship wrapper;
-	private NGAW2_GMM gmpe;
+	private final NGAW2_WrapperFullParam wrapper;
+	private final NGAW2_GMM gmpe;
 	
 	private static ERF wrapper_erf;
 	private static ERF gmpe_erf;
@@ -60,12 +58,8 @@ public class NGAW2_WrapperTest {
 	private static final double tol = 1e-10;
 	
 	public NGAW2_WrapperTest(AttenRelRef ref) {
-		wrapper = (AttenuationRelationship)ref.instance(null);
-		wrapper.setParamDefaults();
-		if (wrapper instanceof NGAW2_WrapperFullParam)
-			gmpe = ((NGAW2_WrapperFullParam)wrapper).getGMPE();
-		else
-			throw new IllegalStateException("Unknown wrapper type");
+		wrapper = (NGAW2_WrapperFullParam) ref.get();
+		gmpe = wrapper.getGMPE();
 		
 		wrapper_site = new Site();
 		wrapper_site.addParameterList(wrapper.getSiteParams());
@@ -83,17 +77,10 @@ public class NGAW2_WrapperTest {
 		sitesRegion = new CaliforniaRegions.RELM_TESTING_GRIDDED(1d);
 	}
 	
-	@Parameters
-	public static Collection<AttenRelRef[]> data() {
-		ArrayList<AttenRelRef[]> ret = new ArrayList<AttenRelRef[]>();
-		for (AttenRelRef imr : AttenRelRef.values()) {
-			if (imr.getAttenRelClass() == null || !NGAW2_WrapperFullParam.class.isAssignableFrom(imr.getAttenRelClass()))
-				continue;
-			AttenRelRef[] array = { imr };
-			ret.add(array);
-		}
-		System.out.println("GMPE wrappers to test: "+ret.size());
-		return ret;
+	@Parameters(name = "{0}")
+	public static Collection<AttenRelRef> data() {
+		return List.of(AttenRelRef.ASK_2014, AttenRelRef.BSSA_2014, AttenRelRef.CB_2014,
+				AttenRelRef.CY_2014, AttenRelRef.IDRISS_2014, AttenRelRef.GK_2014);
 	}
 
 	@Test

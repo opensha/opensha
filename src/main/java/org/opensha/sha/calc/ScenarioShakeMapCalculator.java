@@ -29,6 +29,7 @@ import org.opensha.sha.faultSurface.RuptureSurface;
 import org.opensha.sha.faultSurface.utils.ptSrcCorr.PointSourceDistanceCorrections;
 import org.opensha.sha.gui.servlets.ScenarioShakeMapCalcServlet;
 import org.opensha.sha.imr.AttenuationRelationship;
+import org.opensha.sha.imr.ScalarIMR;
 
 import com.google.common.base.Preconditions;
 
@@ -78,7 +79,7 @@ public class ScenarioShakeMapCalculator {
 	 * @param value : the IML or Prob to compute the map for.
 	 * @return the XYZ_DataSetAPI  : ArbDiscretized XYZ dataset
 	 */
-	public GeoDataSet getScenarioShakeMapData(List<AttenuationRelationship> selectedAttenRels,
+	public GeoDataSet getScenarioShakeMapData(List<? extends ScalarIMR> selectedAttenRels,
 			List<Double> attenRelWts,
 			Iterable<Site> sites,
 			EqkRupture rupture,
@@ -106,7 +107,7 @@ public class ScenarioShakeMapCalculator {
 		 * set in the selected IMR's
 		 */
 		for(int i=0;i<size;++i){ //iterate over all the selected AttenuationRelationships
-			AttenuationRelationship attenRel = selectedAttenRels.get(i);
+			ScalarIMR attenRel = selectedAttenRels.get(i);
 			if(D){
 				try {
 					fw.write("Lat"+"\t"+"Lon"+"\t");
@@ -114,9 +115,7 @@ public class ScenarioShakeMapCalculator {
 					// TODO Auto-generated catch block
 					e2.printStackTrace();
 				}
-				ListIterator it = attenRel.getIML_AtExceedProbIndependentParamsIterator();
-				while(it.hasNext()){
-					Parameter param = (Parameter)it.next();
+				for (Parameter<?> param : attenRel.getIML_AtExceedProbIndependentParams()) {
 					try {
 						fw.write(param.getName()+"\t");
 					} catch (IOException e) {
@@ -184,7 +183,7 @@ public class ScenarioShakeMapCalculator {
 			 */
 			//iterating overe all the selected attenautionRelationShips and getting the XYZ data for them
 			for(int i=0;i<size;++i){
-				AttenuationRelationship attenRel = selectedAttenRels.get(i);
+				ScalarIMR attenRel = selectedAttenRels.get(i);
 				//getting the calculated value for the scenarioshakemap for the i-th attenRel and for this site.
 				double val= scenarioShakeMapDataCalc(rupture,site,attenRel,isProbAtIML);
 
@@ -319,7 +318,7 @@ public class ScenarioShakeMapCalculator {
 	 * @throws ParameterException
 	 */
 	private double scenarioShakeMapDataCalc(EqkRupture rupture, Site site,
-			AttenuationRelationship imr,boolean isProbAtIML) throws ParameterException {
+			ScalarIMR imr,boolean isProbAtIML) throws ParameterException {
 		// check for distance-corrected
 		RuptureSurface surf = rupture.getRuptureSurface();
 		if (surf instanceof PointSurface.DistanceCorrectable) {
@@ -345,9 +344,7 @@ public class ScenarioShakeMapCalculator {
 			try {
 				Location loc = imr.getSite().getLocation();
 				fw.write(locFormat.format(loc.getLatitude())+"\t"+locFormat.format(loc.getLongitude())+"\t");
-				ListIterator it = imr.getIML_AtExceedProbIndependentParamsIterator();
-				while(it.hasNext()){
-					Parameter param = (Parameter)it.next();
+				for (Parameter<?> param : imr.getIML_AtExceedProbIndependentParams()) {
 					try {
 						fw.write(param.getValue()+"\t");
 					} catch (IOException e) {
