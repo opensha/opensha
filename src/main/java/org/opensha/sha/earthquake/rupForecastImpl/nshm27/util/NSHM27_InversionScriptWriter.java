@@ -67,15 +67,15 @@ public class NSHM27_InversionScriptWriter {
 //			int samples = 50000;
 			// 1 << N = 2^N
 //			int samples = 1 << 9; // 512
-			int samples = 1 << 10; // 1024
+//			int samples = 1 << 10; // 1024
 //			int samples = 1 << 11; // 2048
 //			int samples = 1 << 12; // 4096
-//			int samples = 1 << 13; // 8192
+			int samples = 1 << 13; // 8192
 //			int samples = 1 << 14; // 16384
 //			int samples = 1 << 15; // 32768
 			args = new String[] {
-					"--region", NSHM27_SeismicityRegions.AMSAM.name(),
-//					"--region", NSHM27_SeismicityRegions.GNMI.name(),
+//					"--region", NSHM27_SeismicityRegions.AMSAM.name(),
+					"--region", NSHM27_SeismicityRegions.GNMI.name(),
 					
 					"--local-dir", "/home/kevin/OpenSHA/fss_inversions",
 					

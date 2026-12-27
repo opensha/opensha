@@ -71,7 +71,7 @@ public class NSHM27_GMC_HazardScriptWriter {
 			System.err.println("No arguments supplied, using the Eclipse example. Use --help to list the options.");
 			String localDir = "/home/kevin/OpenSHA/fss_inversions";
 			args = new String[] {
-					"--source-dir", localDir + "/2026_12_10-nshm27-AMSAM-2048samples-sobol_scrambled",
+					"--source-dir", localDir + "/2026_12_24-nshm27-AMSAM-8192samples-sobol_scrambled",
 					"--local-dir", localDir,
 					"--hpc-site", HPCConfig.HPCSite.USC_CARC_FMPJ.name(),
 					"--remote-dir", "/project2/scec_608/kmilner/fss_inversions",

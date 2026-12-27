@@ -69,8 +69,7 @@ class InitialTests {
 //		NshmpGmm[] gmms = { NshmpGmm.TOTAL_TREE_CONUS_STABLE_CRUST_2023_R2_CPA };
 		
 //		NshmpGmm[] gmms = { NshmpGmm.ATKINSON_10_CALDERA, NshmpGmm.COMBINED_HAWAII_2021_SHALLOW };
-		NshmpGmm[] gmms = { NSHM27_GMMs.ACTIVE_GMM, NSHM27_GMMs.INTERFACE_GMM, NSHM27_GMMs.SLAB_GMM,
-				NshmpGmm.PRVI_2025_INTRASLAB_ADJUSTED, NshmpGmm.PRVI_2025_INTRASLAB, NshmpGmm.PRVI_2025_INTRASLAB_ADJUSTED};
+		NshmpGmm[] gmms = { NSHM27_GMMs.ACTIVE_GMM, NSHM27_GMMs.INTERFACE_GMM, NSHM27_GMMs.SLAB_GMM};
 		
 //		NshmpGroundMotionModel gmm = NshmpGmm.ASK_14.instance(NshmpImt.PGA);
 //		NshmpGroundMotionModel gmm = NshmpGmm.ASK_14_BASE.instance(NshmpImt.PGA);

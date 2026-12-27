@@ -25,11 +25,11 @@ public class NSHM27_GMMs {
 
 	// TODO: enable strict mode when replacing the temporary GMMs. The temporary slab model splits each
 	// epistemic choice into two sigma leaves.
-	private static final boolean STRICT_EPISTEMIC_TREE = false;
+	private static final boolean STRICT_EPISTEMIC_TREE = true;
 
-	public static NshmpGmm ACTIVE_GMM = NshmpGmm.PRVI_2025_ACTIVE_CRUST_SIGMA_NGA;
-	public static NshmpGmm INTERFACE_GMM = NshmpGmm.PRVI_2025_INTERFACE_SIGMA_NGA;
-	public static NshmpGmm SLAB_GMM = NshmpGmm.PRVI_2025_INTRASLAB_SIGMA_NGA;
+	public static NshmpGmm ACTIVE_GMM = NshmpGmm.GNMI_AMSAM_2027_ACTIVE_CRUST;
+	public static NshmpGmm INTERFACE_GMM = NshmpGmm.GNMI_AMSAM_2027_INTERFACE;
+	public static NshmpGmm SLAB_GMM = NshmpGmm.GNMI_AMSAM_2027_INTRASLAB;
 
 	/**
 	 * Checks the configured GMMs at a reference input for each hazard period. The sampled epistemic level assumes
